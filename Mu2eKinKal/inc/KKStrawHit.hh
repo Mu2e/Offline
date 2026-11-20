@@ -30,6 +30,7 @@
 #include "cetlib_except/exception.h"
 #include <memory>
 #include <cmath>
+#include <optional>
 namespace mu2e {
   using KinKal::BFieldMap;
   using KinKal::SensorLine;
@@ -40,6 +41,13 @@ namespace mu2e {
   using KinKal::DVEC;
   using KinKal::CAHint;
   using RESIDCOL = std::array<Residual,3>; // should be a struct FIXME
+  // unbiased hit information computed numerically, by refitting the track with this hit excluded
+  struct KKStrawHitUnbiased {
+    KinKal::ClosestApproachData utpdata_; // closest approach to the refit trajectory
+    RESIDCOL uresids_; // residuals WRT the refit trajectory
+    WireHitState uwhstate_; // hit state re-evaluated against the refit trajectory
+  };
+
 
   template <class KTRAJ> class KKStrawHit : public KinKal::ResidualHit<KTRAJ> {
     public:
@@ -63,7 +71,9 @@ namespace mu2e {
           chit_(rhs.hit()),
           shindex_(rhs.strawHitIndex()),
           straw_(rhs.straw()),
-          sresponse_(rhs.strawResponse()){
+          sresponse_(rhs.strawResponse()),
+          excluded_(rhs.excluded()),
+          unbiased_(rhs.numericalUnbiased()){
         /**/
       };
       std::shared_ptr< KinKal::Hit<KTRAJ> > clone(CloneContext& context) const override{
@@ -87,7 +97,10 @@ namespace mu2e {
       KTRAJPTR refTrajPtr() const override { return ca_.particleTrajPtr(); }
       void print(std::ostream& ost=std::cout,int detail=0) const override;
       // re-override; even though this is implemented in the base class
-      bool active() const override { return whstate_.active(); }
+      // an excluded hit adds no information to the fit, but keeps its state (so its straw material stays active)
+      bool active() const override { return (!excluded_) && whstate_.active(); }
+      KinKal::Chisq chisq(KinKal::Parameters const& params) const override {
+        return excluded_ ? KinKal::Chisq() : RESIDHIT::chisq(params); }
       // accessors
       auto const& closestApproach() const { return ca_; }
       auto const& hitState() const { return whstate_; }
@@ -107,6 +120,16 @@ namespace mu2e {
       DriftInfo fillDriftInfo(CA const& ca) const;
       auto const& driftVariance() { return dVar_; }
       auto const& driftVelocity() { return dDdT_; }
+      // exclude this hit from the fit, freezing its state.  Used to compute numerically unbiased residuals
+      void setExcluded(bool excluded) { excluded_ = excluded; }
+      bool excluded() const { return excluded_; }
+      // numerically unbiased information, if computed
+      auto const& numericalUnbiased() const { return unbiased_; }
+      void setNumericalUnbiased(KKStrawHitUnbiased const& unbiased) { unbiased_ = unbiased; }
+      // re-run this hit's updaters against the unbiased closest approach, even if the hit is excluded, then refresh
+      // the residuals and weight.  For an excluded hit the reference already excludes this hit, so this gives
+      // the state (and residuals) evaluated against a fully independent prediction
+      void updateUnbiasedState(MetaIterConfig const& miconfig);
     private:
       BFieldMap const& bfield_; // drift calculation requires the BField for ExB effects
       WireHitState whstate_; // current state
@@ -122,6 +145,8 @@ namespace mu2e {
       StrawHitIndex shindex_; // index to the StrawHit
       Straw const& straw_; // reference to straw of this hit
       StrawResponse const& sresponse_; // straw calibration information
+      bool excluded_ = false; // if true, this hit is excluded from the fit and its state is frozen
+      std::optional<KKStrawHitUnbiased> unbiased_; // numerically unbiased information
       // utility functions
       void updateWHS(MetaIterConfig const& miconfig);
       // clone support
@@ -211,15 +236,21 @@ namespace mu2e {
   }
 
   template <class KTRAJ> void KKStrawHit<KTRAJ>::updateState(MetaIterConfig const& miconfig,bool first) {
-    // first iteration of a new meta-iteration, update the wire hit state
-    if(first)updateWHS(miconfig);
+    // first iteration of a new meta-iteration, update the wire hit state.  Excluded hits keep their state
+    if(first && !excluded_)updateWHS(miconfig);
     // update residuals and weights every iteration, regardless of updater algorithm
     setResiduals(whstate_, resids_);
     this->updateWeight(miconfig); // this uses temperature from miconfig
   }
 
+  template <class KTRAJ> void KKStrawHit<KTRAJ>::updateUnbiasedState(MetaIterConfig const& miconfig) {
+    updateWHS(miconfig);
+    setResiduals(whstate_, resids_);
+    this->updateWeight(miconfig);
+  }
+
   template <class KTRAJ> void KKStrawHit<KTRAJ>::setState(WireHitState const& whstate) {
-    whstate_ = whstate;
+    if(!excluded_)whstate_ = whstate;
   }
 
   template <class KTRAJ> DriftInfo KKStrawHit<KTRAJ>::fillDriftInfo(CA const& ca) const {

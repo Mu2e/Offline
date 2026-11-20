@@ -98,6 +98,7 @@ namespace mu2e {
     fhicl::OptionalAtom<int> fitParticle {  Name("FitParticle"), Comment("PDG code of particle type to refit: e-, e+, mu-, ...")};
     fhicl::Table<KKFitConfig> kkfitSettings { Name("KKFitSettings") };
     fhicl::Table<KKConfig> fitSettings { Name("RefitSettings") };
+    fhicl::OptionalTable<KKConfig> unbiasSettings { Name("UnbiasSettings"), Comment("Optional schedule used to compute numerically unbiased StrawHit residuals") };
     fhicl::Atom<bool> extend {Name("Extend"), Comment("Extend the fit") };
     fhicl::Atom<std::string> mustRegrow{ Name("MustRegrow"), Comment("Required track regrowing success for event to pass: 'None', 'Any' or 'All'")};
 
@@ -155,6 +156,7 @@ namespace mu2e {
       ProditionsHandle<Tracker> alignedTracker_h_;
       std::unique_ptr<KinKal::BFieldMap> kkbf_;
       Config config_; // refit configuration object, containing the fit schedule
+      Config uconfig_; // optional configuration for numerically unbiasing hits
       KKFIT kkfit_;
       art::ProductToken<KalSeedCollection> kseedcol_T_;
       art::ProductToken<KalSeedPtrCollection> kseedptrcol_T_;
@@ -196,6 +198,11 @@ namespace mu2e {
     if(sttransit_ && !(extrap_ && extrap_->upstream()))
       throw cet::exception("CONFIG") << "mu2e::RegrowLoopHelix: STTransitSettings requires ExtrapolationSettings with Upstream : true;"
         << " without upstream extrapolation the fit never reaches the stopping target" << endl;
+    if(settings().unbiasSettings()){
+      uconfig_ = Mu2eKinKal::makeConfig(*settings().unbiasSettings());
+      if(uconfig_.schedule().size() == 0)
+        throw cet::exception("RECO")<<"mu2e::RegrowLoopHelix: UnbiasSettings requires a non-empty schedule" << endl;
+    }
     if( fillMCAssns_){
       consumes<KalSeedMCAssns>(ksmca_T_);
       produces <KalSeedMCAssns>();
@@ -323,6 +330,7 @@ namespace mu2e {
           if(debug_ > 0) std::cout << "RegrowLoopHelix: successful track refit" << std::endl;
           if(extend_)kkfit_.extendTrack(config_,*kkbf_, *tracker,*strawresponse, chcol, *calo_h, cc_H , *ktrk );
           if(ktrk->fitStatus().usable()){
+            if(uconfig_.schedule().size() > 0)kkfit_.unbiasStrawHits(uconfig_,*ktrk);
             // extrapolate as requested
             if(extrap_)extrap_->extrapolate(*ktrk);
             // sample the fit as requested

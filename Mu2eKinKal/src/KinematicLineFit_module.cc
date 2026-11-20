@@ -128,6 +128,7 @@ namespace mu2e {
       fhicl::Table<KKFitConfig> mu2eSettings { Name("KKFitSettings") };
       fhicl::Table<KKConfig> fitSettings { Name("FitSettings") };
       fhicl::Table<KKConfig> extSettings { Name("ExtensionSettings") };
+      fhicl::OptionalTable<KKConfig> unbiasSettings { Name("UnbiasSettings"), Comment("Optional schedule used to compute numerically unbiased StrawHit residuals") };
       fhicl::OptionalTable<KKExtrapConfig> extrapSettings { Name("ExtrapolationSettings") };
       fhicl::OptionalAtom<std::string> fitDirection { Name("FitDirection"), Comment("Particle direction to fit, either \"upstream\" or \"downstream\"")};
     };
@@ -173,6 +174,7 @@ namespace mu2e {
     KinKalGeom::SurfacePairCollection surfacess_to_sample_; // surfaces to sample the fit
     Config config_; // initial fit configuration object
     Config exconfig_; // extension configuration object
+    Config uconfig_; // optional configuration for numerically unbiasing hits
   };
 
   KinematicLineFit::KinematicLineFit(const Parameters& settings) : art::EDProducer{settings},
@@ -217,6 +219,11 @@ namespace mu2e {
       }
       for(auto const& sidname : settings().modSettings().sampleSurfaces()) {
         ssids_.push_back(SurfaceId(sidname,SurfaceId::allIndices_)); // match all elements
+      }
+      if(settings().unbiasSettings()){
+        uconfig_ = Mu2eKinKal::makeConfig(*settings().unbiasSettings());
+        if(uconfig_.schedule().size() == 0)
+          throw cet::exception("RECO")<<"mu2e::KinematicLineFit: UnbiasSettings requires a non-empty schedule" << endl;
       }
       // setup extrapolation
       if(settings().extrapSettings())extrap_ = make_unique<KKExtrap>(*settings().extrapSettings());
@@ -320,6 +327,7 @@ namespace mu2e {
             kkfit_.extendTrack(exconfig_,*kkbf_, *tracker,*strawresponse, chcol, *calo_h, cc_H, *kktrk );
           }
           goodfit = goodFit(*kktrk);
+          if(goodfit && uconfig_.schedule().size() > 0)kkfit_.unbiasStrawHits(uconfig_,*kktrk);
           // extrapolate as required
           if(goodfit && extrap_) extrap_->extrapolate(*kktrk);
           bool save = goodFit(*kktrk);
