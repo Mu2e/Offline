@@ -1,29 +1,40 @@
 #include "Offline/Mu2eKinKal/inc/PanelDiagSHU.hh"
-#include <cmath>
+#include "cetlib_except/exception.h"
 
 namespace mu2e {
-  PanelDiagSHU::PanelDiagSHU(Config const& config) {
-    mask_ = StrawIdMask(std::get<0>(config));
-    sid_ = StrawId(std::get<1>(config));
-    diag_ = std::get<2>(config);
-    if(diag_ > 0)std::cout << "PanelDiagSHU " << mask_.levelName() << " " << sid_ << std::endl;
+  PanelDiagSHU::PanelDiagSHU(Config const& config) : diag_(std::get<1>(config)) {
+    for(auto const& maskconfig : std::get<0>(config)){
+      StrawIdMask mask(std::get<0>(maskconfig));
+      if(mask.level() == StrawIdMask::none)
+        throw cet::exception("CONFIG")<<"mu2e::PanelDiagSHU: invalid StrawIdMask level " << std::get<0>(maskconfig) << std::endl;
+      masks_.emplace_back(mask,StrawId(std::get<1>(maskconfig)));
+    }
+    if(diag_ > 0){
+      std::cout << "PanelDiagSHU excluding";
+      for(auto const& mask : masks_) std::cout << " " << mask.first.levelName() << " " << mask.second;
+      std::cout << std::endl;
+    }
   }
 
   WireHitState PanelDiagSHU::wireHitState(WireHitState const& input, StrawId const& id) const {
     WireHitState whstate = input;
+    // excluded is terminal: no updater (including this one) acts on non-usable hits after this
     if(input.updateable(StrawHitUpdaters::PanelDiag)){
-      if (mask_.equal(id,sid_)){
-        whstate.state_ = WireHitState::inactive;
-        whstate.algo_ = StrawHitUpdaters::PanelDiag;
-        whstate.frozen_ = true;
-        if (diag_ > 1)std::cout << "PanelDiagSHU set hit " << id << " inactive" << std::endl;
+      for(auto const& mask : masks_){
+        if(mask.first.equal(id,mask.second)){
+          whstate.state_ = WireHitState::excluded;
+          whstate.algo_ = StrawHitUpdaters::PanelDiag;
+          whstate.frozen_ = true;
+          if (diag_ > 1)std::cout << "PanelDiagSHU excluded hit " << id << std::endl;
+          break;
+        }
       }
     }
     return whstate;
   }
 
   std::string const& PanelDiagSHU::configDescription() {
-    static std::string descrip( "StrawId mask, StrawId to set inactive, diag level");
+    static std::string descrip( "List of (StrawIdMask level, StrawId) to exclude, ie [[\"uniquepanel\",\"12_3\"],[\"plane\",\"20\"]], diag level");
     return descrip;
   }
 

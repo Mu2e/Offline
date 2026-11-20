@@ -1,29 +1,30 @@
 #ifndef Mu2eKinKal_PanelDiagSHU_hh
 #define Mu2eKinKal_PanelDiagSHU_hh
 //
-// Diagnostic updater of StrawHits that can force panels to be inactive
+// Diagnostic updater of StrawHits that excludes hits on a list of tracker elements from the fit.  Excluded hits
+// stay in the track (so their closest approach is updated and saved), but add no information to the fit.
 //
 #include "Offline/Mu2eKinKal/inc/WireHitState.hh"
-#include "Offline/Mu2eKinKal/inc/WHSMask.hh"
 #include "Offline/Mu2eKinKal/inc/StrawHitUpdaters.hh"
 #include "Offline/DataProducts/inc/StrawIdMask.hh"
 #include "Offline/DataProducts/inc/StrawId.hh"
 #include <tuple>
+#include <utility>
+#include <vector>
 #include <string>
 #include <iostream>
 
 namespace mu2e {
-  // Update based just on PTCA to the wire
   class PanelDiagSHU {
     public:
-      using Config = std::tuple<std::string,std::string,int>;
+      using MaskConfig = std::tuple<std::string,std::string>; // (StrawIdMask level, StrawId)
+      using Config = std::tuple<std::vector<MaskConfig>,int>;
       PanelDiagSHU(Config const& config);
       static std::string const& configDescription(); // description of the variables
-      // set the state based on the current PTCA value
+      // set the state based on the straw: matching hits are excluded (permanently)
       WireHitState wireHitState(WireHitState const& input, StrawId const& id) const;
     private:
-      StrawIdMask mask_;
-      StrawId sid_;
+      std::vector<std::pair<StrawIdMask,StrawId>> masks_; // a hit is excluded if it matches any of these
       int diag_ =0; // diag print level
   };
 }
