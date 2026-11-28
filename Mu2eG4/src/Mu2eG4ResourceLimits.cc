@@ -5,5 +5,6 @@ namespace mu2e {
     : maxStepsPerTrack_{lim.maxStepsPerTrack()}
     , maxStepPointCollectionSize_{lim.maxStepPointCollectionSize()}
     , maxSimParticleCollectionSize_{lim.maxSimParticleCollectionSize()}
+    , stopAtSimParticleLimit_{lim.stopAtSimParticleLimit()}
   {}
 }

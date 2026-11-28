@@ -11,12 +11,14 @@ namespace mu2e {
     unsigned maxStepsPerTrack_;
     unsigned maxStepPointCollectionSize_;
     unsigned maxSimParticleCollectionSize_;
+    bool stopAtSimParticleLimit_;
   public:
     explicit Mu2eG4ResourceLimits(const Mu2eG4Config::Limits& lim);
 
     unsigned maxStepsPerTrack() const { return maxStepsPerTrack_; }
     unsigned maxStepPointCollectionSize() const { return maxStepPointCollectionSize_; }
     unsigned maxSimParticleCollectionSize() const { return maxSimParticleCollectionSize_; }
+    bool stopAtSimParticleLimit() const { return stopAtSimParticleLimit_; }
   };
 
 } // end namespace mu2e

@@ -416,8 +416,11 @@ namespace mu2e {
     if( _sizeLimit>0 && _currentSize>_sizeLimit ) {
       if( (_currentSize - _sizeLimit)==1 ) {
         mf::LogWarning("G4") << "Maximum number of particles reached in Mu2eG4TrackingAction: "
-                             << _currentSize << endl;
+                             << _currentSize << (_mu2elimits.stopAtSimParticleLimit() ? ", event aborted" : "") << endl;
         _overflowSimParticles = true;
+        // The event is flagged (StatusG4 10) either way. Stopping here spares the rest of it: Geant4 kills this
+        // track and its secondaries, clears the stacks and ends the event as usual (EndOfEventAction runs).
+        if (_mu2elimits.stopAtSimParticleLimit()) { G4EventManager::GetEventManager()->AbortCurrentEvent(); }
       }
       return;
     }

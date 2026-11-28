@@ -176,6 +176,10 @@ namespace mu2e {
       fhicl::Atom<unsigned> maxStepsPerTrack {Name("maxStepsPerTrack")};
       fhicl::Atom<unsigned> maxStepPointCollectionSize {Name("maxStepPointCollectionSize")};
       fhicl::Atom<unsigned> maxSimParticleCollectionSize {Name("maxSimParticleCollectionSize")};
+      fhicl::Atom<bool> stopAtSimParticleLimit {Name("stopAtSimParticleLimit"),
+          Comment("Abort the Geant4 event as soon as it goes over maxSimParticleCollectionSize. The event is flagged\n"
+                  "as before (StatusG4 10) and FilterStatusG4 drops it as before, but the rest of it is not simulated.\n"
+                  "false: track the event to the end without saving more particles (the old behaviour)."), true};
     };
 
     struct TrajectoryControl_ {
