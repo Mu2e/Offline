@@ -114,8 +114,9 @@ namespace mu2e {
       auto midinter = KinKal::intersect(ftraj,kkg_h->tracker()->middle(),ftraj.range(),intertol_);
       if(midinter.good()) ktrk.addIntersection(tt_mid,midinter);
     }
-    // Downstream first: its calorimeter material can be refit, so its pieces keep the fit's z=0 reference, and no upstream piece
-    // with a local reference (see LocalReference) exists yet when that happens
+    // The two directions extend opposite ends of the fit and don't interact, so the order doesn't matter. Extrapolation follows the
+    // fit and doesn't refit (in-fit calorimeter material is added by KKFit AddCaloMaterial), so local-reference pieces (see LocalReference)
+    // never enter a fit
     TimeDir downdir = updir == TimeDir::forwards ? TimeDir::backwards : TimeDir::forwards;
     for(auto tdir : {downdir, updir}){
       auto tgts = targets(updir == tdir); // geometry or service failures stop the job
@@ -481,7 +482,7 @@ namespace mu2e {
       ktrk.addIntersection(tg.sid_,inter);
       return true;
     }
-    // a near miss (out of bounds, see ExtrapolateSweep) is added as an inactive xing: it has no effect unless a refit moves it in bounds
+    // a near miss (out of bounds, see ExtrapolateSweep) is added as an inactive xing: it records the material, but has no effect on the fit
     bool near = ExtrapolateSweep::nearMiss(tg,inter);
     double thick = tg.pipes_ ? tg.pipes_->wallDepth(inter.pos_) : tg.thick_;
     if(tg.crvsector_){

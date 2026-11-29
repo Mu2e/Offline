@@ -11,7 +11,7 @@
 // - Re-crossing guard: a plane, CRV sector or foil is crossed again only after the trajectory has left the slab of half-width intertol around it (departed).
 // - Near misses: a target with nearfrac_ > 0 also accepts an out-of-bounds crossing when at least that fraction of the trajectory position covariance,
 //   projected onto the surface, lies within the surface bounds (KinKal::Intersection::inbfrac_).  KKExtrap adds it like an in-bounds crossing; its
-//   material xing is inactive (it has no effect unless a refit moves it in bounds), and it doesn't count against maxcross_ or the target group.
+//   material xing is inactive (extrapolation follows the fit, so it has no effect on it), and it doesn't count against maxcross_ or the target group.
 //   The projected covariance is filled for every crossing of such a target with |cos| between the surface normal and the direction of at least covmincos_.
 //   Below that the linear projection along the direction misestimates the bounds fraction (steep crossings of thin foils), so the crossing carries no
 //   projected covariance and cannot be a near miss; in-bounds crossings are still recorded and the sweep continues.
@@ -452,7 +452,7 @@ namespace mu2e {
       } else {
         // out-of-bounds roots are needed for targets that accept any crossing or near misses; others search in bounds only
         bool oob = !tg.inbounds_ || tg.nearfrac_ > 0.0;
-        inter = KinKal::intersect(piece,*tg.surf_,query,intertol_,tdir_,false,oob);
+        inter = KinKal::intersect(piece,*tg.surf_,query,intertol_,tdir_,oob);
       }
       if(debug_ > 3) std::cout << "Sweep " << tg.sid_ << " " << inter << std::endl;
       if(!inter.onsurface_) return false;
