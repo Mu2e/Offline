@@ -10,6 +10,10 @@
 // with weight 1. Its particles then count at weight 1, so the sample stays unbiased; it only gains nothing
 // there. This bounds the number of families FamilySplitSource makes from one event (at most maxCopied * N).
 //
+// A step above `maxMomentum` (if set) is not copied either: it is written once, with weight 1. A stage-1 photon of
+// 100 GeV copied 14 times makes 14 showers in the calorimeter and can fill an event with millions of particles; one
+// such step is rare (a 10 GeV/c cap leaves 96% of the copied energy copied) and gains little from copies.
+//
 // Both outputs have the instance name of the input, so only the label changes in Mu2eG4 inputs.primaryTag.
 // The copies are identical, including their art::Ptr to the stage-1 SimParticle.
 //
@@ -44,6 +48,8 @@ namespace mu2e {
       fhicl::Atom<unsigned> copies{Name("copies"), Comment("N >= 2: how many times a selected step is written")};
       fhicl::Atom<unsigned> maxCopied{Name("maxCopied"),
           Comment("an event with more selected steps than this is not copied; 0: no limit")};
+      fhicl::Atom<double> maxMomentum{Name("maxMomentum"),
+          Comment("[MeV/c] steps with |p| above this are written once, with weight 1; 0: no limit"), 0.};
     };
     using Parameters = art::EDProducer::Table<Config>;
 
@@ -57,8 +63,9 @@ namespace mu2e {
     double minMomentum_;
     unsigned copies_;
     unsigned maxCopied_;
+    double maxMomentum_;
     unsigned long nSteps_ = 0, nCopied_ = 0, nEvents_ = 0, nEventsWithCopies_ = 0;
-    unsigned long nCapped_ = 0, nCappedSteps_ = 0;
+    unsigned long nCapped_ = 0, nCappedSteps_ = 0, nAboveMax_ = 0;
   };
 
   StepPointMCCopier::StepPointMCCopier(Parameters const& conf)
@@ -66,10 +73,12 @@ namespace mu2e {
     , input_(conf().input())
     , minMomentum_(conf().minMomentum())
     , copies_(conf().copies())
-    , maxCopied_(conf().maxCopied()) {
+    , maxCopied_(conf().maxCopied())
+    , maxMomentum_(conf().maxMomentum()) {
     for (int id : conf().pdgIds()) { pdgIds_.insert(id); }
-    if (copies_ < 2 || pdgIds_.empty() || minMomentum_ < 0.) {
-      throw cet::exception("CONFIG") << "StepPointMCCopier: need copies >= 2, pdgIds and minMomentum >= 0\n";
+    if (copies_ < 2 || pdgIds_.empty() || minMomentum_ < 0. || (maxMomentum_ != 0. && maxMomentum_ <= minMomentum_)) {
+      throw cet::exception("CONFIG")
+          << "StepPointMCCopier: need copies >= 2, pdgIds, minMomentum >= 0 and maxMomentum 0 or above minMomentum\n";
     }
     consumes<StepPointMCCollection>(input_);
     produces<StepPointMCCollection>(input_.instance());
@@ -83,7 +92,13 @@ namespace mu2e {
     for (size_t i = 0; i < steps.size(); ++i) {
       auto const& s = steps[i];
       if (pdgIds_.count(s.simParticle()->pdgId()) == 0) { continue; }
-      if (s.momentum().mag() > minMomentum_) { selected[i] = 1; ++nSel; }
+      const double p = s.momentum().mag();
+      if (maxMomentum_ > 0. && p > maxMomentum_) {
+        ++nAboveMax_;
+      } else if (p > minMomentum_) {
+        selected[i] = 1;
+        ++nSel;
+      }
     }
     const bool capped = maxCopied_ > 0 && nSel > maxCopied_;
     const unsigned n = capped ? 1 : copies_;
@@ -115,7 +130,8 @@ namespace mu2e {
     std::cout << "StepPointMCCopier " << moduleDescription().moduleLabel() << ": " << nEvents_ << " events, "
               << nSteps_ << " steps, " << nCopied_ << " written " << copies_ << " times, in " << nEventsWithCopies_
               << " events; " << nCapped_ << " events with more than " << maxCopied_ << " selected steps not copied ("
-              << nCappedSteps_ << " steps)" << std::endl;
+              << nCappedSteps_ << " steps); " << nAboveMax_ << " steps above " << maxMomentum_
+              << " MeV/c written once" << std::endl;
   }
 
 } // namespace mu2e
