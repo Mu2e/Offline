@@ -40,6 +40,7 @@ mainlib = helper.make_mainlib ( [
 
 
 helper.make_plugins ( [ mainlib,
+        'mu2e_ConfigTools',
         'mu2e_Mu2eUtilities',
         'mu2e_SeedService',
         'mu2e_MCDataProducts',
