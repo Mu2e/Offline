@@ -32,8 +32,8 @@
 // instead of from the events found in the file. FamilySplitCounter runs in the stage-2 job before an event
 // selection (S2ResamplerSplitMain.fcl), so stage 2 can drop the events that no output event of this source
 // would pass, and the stripped events keep the weight they have without the selection. The source checks that
-// the events in the file give at most those counts (equal when stage 2 dropped nothing). Without countsLabel, a
-// FamilySplitSummary in the file must equal the file's own counts: a file that stage 2 thinned stops the job.
+// the events in the file give at most those counts (equal when stage 2 dropped nothing). Without countsLabel the
+// events of the file give the counts, and a file that has a FamilySplitSummary stops the job (set countsLabel).
 //
 // Products are re-created with their stage-2 names, so the job's process_name must be the stage-2 one
 // (`inputProcessName`): art derives a ProductID from the product name, so the art::Ptr in the copied
@@ -109,8 +109,9 @@
 namespace mu2e {
 
   namespace {
-    // One art product branch of the input Events or SubRuns tree, by module label and instance name.
-    template <typename T>
+    // One art product branch of the input Events (BT = art::InEvent) or SubRuns (art::InSubRun) tree, by module
+    // label and instance name.
+    template <typename T, art::BranchType BT = art::InEvent>
     struct Branch {
       std::string label, instance, name;
       TBranch* branch = nullptr;
@@ -150,9 +151,10 @@ namespace mu2e {
         return *wrapper->product();
       }
       T const& product() const { return *wrapper->product(); }              // of the entry read last
-      void reconstitute(art::ProductRegistryHelper& rh) const { rh.reconstitutes<T, art::InEvent>(label, instance); }
-      void put(std::unique_ptr<T> p, art::EventPrincipal& e) const {
-        art::put_product_in_principal(std::move(p), e, label, instance);
+      void reconstitute(art::ProductRegistryHelper& rh) const { rh.reconstitutes<T, BT>(label, instance); }
+      template <typename P>
+      void put(std::unique_ptr<T> p, P& principal) const {
+        art::put_product_in_principal(std::move(p), principal, label, instance);
       }
       void putCopy(art::EventPrincipal& e) const { put(std::make_unique<T>(product()), e); }
     };
@@ -201,7 +203,8 @@ namespace mu2e {
           fhicl::Comment("process name of the stage-2 products; must equal this job's process_name"), "CosmicS2"};
       fhicl::Atom<std::string> countsLabel{fhicl::Name("countsLabel"),
           fhicl::Comment("module label of the stage-2 FamilySplitCounter whose FamilySplitSummary (in every SubRun)\n"
-                         "gives the stripped-event weight; empty: the events of the file give it"), ""};
+                         "gives the stripped-event weight; empty: the events of the file give it (a file with a\n"
+                         "FamilySplitSummary then stops the job)"), ""};
       fhicl::Atom<int> verbosity{fhicl::Name("verbosity"), 0};
     };
     using Parameters = fhicl::TableFragment<Config>;   // art::Source adds fileNames, maxEvents, maxSubRuns
@@ -247,10 +250,12 @@ namespace mu2e {
     auto eventBranches() {
       return std::tie(sims_, sgs_, css_, crv_, surf_, vd_, traj_, gen_, status_, crvStage1_, eids_, evLive_, primary_);
     }
-    Branch<CosmicLivetime> srLive_{"CosmicResampler", "mixed"};
-    Branch<GenEventCount> srCount_{"genCounter", ""};                // optional
-    Branch<StageNormalization> srNorm_{"s2Counter", ""};             // optional
-    Branch<FamilySplitSummary> srSummary_{"", ""};                   // stage-2 counts: read, not passed on
+    Branch<CosmicLivetime, art::InSubRun> srLive_{"CosmicResampler", "mixed"};
+    Branch<GenEventCount, art::InSubRun> srCount_{"genCounter", ""};                // optional
+    Branch<StageNormalization, art::InSubRun> srNorm_{"s2Counter", ""};             // optional
+    // every SubRuns product passed on
+    auto subRunBranches() { return std::tie(srLive_, srCount_, srNorm_); }
+    Branch<FamilySplitSummary, art::InSubRun> srSummary_{"", ""};   // stage-2 counts: read, not passed on
     std::string triggerResultsName_;
     struct SubRunProducts {
       art::Timestamp begin;
@@ -299,20 +304,18 @@ namespace mu2e {
       throw cet::exception("CONFIG") << "FamilySplitSource: need stride >= 2\n";
     }
     if (!countsLabel_.empty()) {
-      srSummary_ = Branch<FamilySplitSummary>(countsLabel_, "");
+      srSummary_ = Branch<FamilySplitSummary, art::InSubRun>(countsLabel_, "");
       srSummary_.setName(process_);
     }
     forEach(eventBranches(), [&](auto& b) { b.setName(process_); });
-    srLive_.setName(process_); srCount_.setName(process_); srNorm_.setName(process_);
+    forEach(subRunBranches(), [&](auto& b) { b.setName(process_); });
     simsPID_ = art::ProductID{sims_.name};
     genPID_ = art::ProductID{gen_.name};
     triggerResultsName_ = art::canonicalProductName("art::TriggerResults", "TriggerResults", "", process_);
 
     forEach(eventBranches(), [&](auto const& b) { b.reconstitute(rh); });
     rh.reconstitutes<EventWeight, art::InEvent>(weightLabel_);
-    rh.reconstitutes<CosmicLivetime, art::InSubRun>("CosmicResampler", "mixed");
-    rh.reconstitutes<GenEventCount, art::InSubRun>("genCounter");
-    rh.reconstitutes<StageNormalization, art::InSubRun>("s2Counter");
+    forEach(subRunBranches(), [&](auto const& b) { b.reconstitute(rh); });
   }
 
   FamilySplitSourceDetail::~FamilySplitSourceDetail() {
@@ -351,13 +354,9 @@ namespace mu2e {
     outSR = sh_.makeSubRunPrincipal(id.run(), id.subRun(), ts);
     // copied unchanged: the livetime is that of the input, so the EventWeights normalize to it. The
     // StageNormalization still counts input events (nPassed), not the events written here.
-    art::put_product_in_principal(std::make_unique<CosmicLivetime>(it->second.livetime), *outSR, "CosmicResampler", "mixed");
-    if (it->second.count) {
-      art::put_product_in_principal(std::make_unique<GenEventCount>(*it->second.count), *outSR, "genCounter");
-    }
-    if (it->second.norm) {
-      art::put_product_in_principal(std::make_unique<StageNormalization>(*it->second.norm), *outSR, "s2Counter");
-    }
+    srLive_.put(std::make_unique<CosmicLivetime>(it->second.livetime), *outSR);
+    if (it->second.count) { srCount_.put(std::make_unique<GenEventCount>(*it->second.count), *outSR); }
+    if (it->second.norm) { srNorm_.put(std::make_unique<StageNormalization>(*it->second.norm), *outSR); }
     it->second.written = true;
     lastSubRun_ = id;
   }
@@ -425,24 +424,17 @@ namespace mu2e {
       throw cet::exception("FamilySplitSource") << filename << ": Runs tree has products, not handled\n";
     }
     // stage-2 counts (FamilySplitSummary, read here, not passed on): with countsLabel the named one, required;
-    // without it, any one the file has, which must then agree with the file's own counts (stage 2 dropped nothing)
-    if (countsLabel_.empty()) {
-      srSummary_.name.clear();
+    // without it the file's own counts, so a file with stage-2 counts (maybe thinned by stage 2) stops the job
+    const bool hasSummary = !countsLabel_.empty();
+    if (!hasSummary) {
       const std::string prefix = art::TypeID(typeid(FamilySplitSummary)).friendlyClassName() + "_";
-      const std::string suffix = "__" + process_ + ".";
       for (auto* obj : *subRuns->GetListOfBranches()) {
-        const std::string n = obj->GetName();
-        if (n.rfind(prefix, 0) == 0 && n.size() > suffix.size() &&
-            n.compare(n.size() - suffix.size(), suffix.size(), suffix) == 0) {
-          if (!srSummary_.name.empty()) {
-            throw cet::exception("FamilySplitSource") << filename << ": several FamilySplitSummary branches ("
-                                                      << srSummary_.name << ", " << n << "); set countsLabel\n";
-          }
-          srSummary_.name = n;
+        if (std::string(obj->GetName()).rfind(prefix, 0) == 0) {
+          throw cet::exception("FamilySplitSource") << filename << ": has stage-2 counts " << obj->GetName()
+                                                    << "; set countsLabel\n";
         }
       }
     }
-    const bool hasSummary = !srSummary_.name.empty();
     std::set<std::string> knownSubRun{"SubRunAuxiliary", srLive_.name, srCount_.name, srNorm_.name};
     if (hasSummary) { knownSubRun.insert(srSummary_.name); }
     requireKnownBranches(subRuns, knownSubRun);
@@ -508,13 +500,7 @@ namespace mu2e {
       }
       const bool same = file.nEvents() == s2.nEvents() && file.nKept() == s2.nKept() &&
                         std::abs(file.sumWeights() - s2.sumWeights()) <= tol;
-      if (countsLabel_.empty() && !same) {
-        throw cet::exception("FamilySplitSource") << filename << ": stage 2 dropped events after counting them ("
-                                                  << srSummary_.name << ": " << s2.nEvents() << " events, "
-                                                  << s2.nKept() << " kept, family weights " << s2.sumWeights()
-                                                  << "); set countsLabel\n";
-      }
-      if (!countsLabel_.empty()) { stripWeight_ = stripped(s2); }
+      stripWeight_ = stripped(s2);
       std::cout << "FamilySplitSource: " << filename << ": stage-2 counts (" << srSummary_.name << ") "
                 << s2.nEvents() << " events, " << s2.nKept() << " kept, sum of family weights " << s2.sumWeights()
                 << (same ? ", the same as the file's" : "") << ", stripped-event weight " << stripWeight_ << std::endl;

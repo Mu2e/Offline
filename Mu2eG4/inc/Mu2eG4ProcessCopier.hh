@@ -52,9 +52,9 @@ namespace mu2e {
     void PrepareWorkerPhysicsTable(const G4ParticleDefinition& particle) override;
     void BuildWorkerPhysicsTable(const G4ParticleDefinition& particle) override;
 
+  private:
     Copies const& copies(const G4Step& step) const;
 
-  private:
     Copies elsewhere_;
     std::vector<std::pair<const G4Region*, Copies>> regions_;
     std::vector<G4Track*> saved_;

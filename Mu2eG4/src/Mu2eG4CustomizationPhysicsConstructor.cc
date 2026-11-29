@@ -103,17 +103,7 @@ namespace {
       if (pmanager == nullptr) {
         throw cet::exception("BADINPUT") << "physics.processCopies: " << part << " has no process manager\n";
       }
-      G4VProcess* proc = nullptr;
-      G4ProcessVector* plist = pmanager->GetProcessList();
-      for (G4int j = 0; j < pmanager->GetProcessListLength(); ++j) {
-        if ((*plist)[j]->GetProcessName() == pname) {
-          if (proc != nullptr) {
-            throw cet::exception("BADINPUT") << "physics.processCopies: " << part << " has two processes named "
-                                             << pname << "\n";
-          }
-          proc = (*plist)[j];
-        }
-      }
+      G4VProcess* proc = pmanager->GetProcess(pname);
       if (proc == nullptr) {
         throw cet::exception("BADINPUT") << "physics.processCopies: " << part << " has no process named " << pname << "\n";
       }
@@ -135,10 +125,6 @@ namespace {
       if (pmanager->AddProcess(copier, ordAtRest, ordAlongStep, ordPostStep) < 0) {
         throw cet::exception("BADINPUT") << "physics.processCopies: could not add the copier of " << pname
                                          << " to " << part << "\n";
-      }
-      if (copier->GetProcessName() != pname) {
-        throw cet::exception("BADINPUT") << "physics.processCopies: copier of " << pname << " is named "
-                                         << copier->GetProcessName() << "\n";
       }
       if (print) {
         G4cout << "Mu2eG4 processCopies: " << pname << " of " << part << " (ordering " << ordAtRest << " "
