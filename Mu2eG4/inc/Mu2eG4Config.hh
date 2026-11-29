@@ -99,6 +99,8 @@ namespace mu2e {
 
     // Make every interaction of one process N times where it happens (Mu2eG4ProcessCopier): the
     // secondaries of all N samples are kept with weight 1/N, the primary continues with the last sample.
+    // Secondaries above maxEnergy are kept from the last sample only, at full weight, so a rare hard one
+    // (a 100 GeV bremsstrahlung photon) is not made N times.
     // Works for interactions with any number of secondaries (pair production) and for decays in flight.
     struct ProcessCopies {
       using Name = fhicl::Name;
@@ -111,6 +113,9 @@ namespace mu2e {
       fhicl::OptionalSequence<std::string> regions {Name("regions"),
           Comment("G4Region names; absent: everywhere. Interactions in other regions are made once")};
       fhicl::Atom<unsigned> factor {Name("factor"), Comment("N >= 2")};
+      fhicl::Atom<double> maxEnergy {Name("maxEnergy"),
+          Comment("[MeV] secondaries with kinetic energy above this are kept from the last sample only, with\n"
+                  "the undivided weight (as without copies); 0: no limit"), 0.};
     };
 
     struct Physics {

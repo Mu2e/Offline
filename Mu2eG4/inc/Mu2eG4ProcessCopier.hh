@@ -7,6 +7,12 @@
 // same interaction, so every quantity carried by the secondaries keeps its expectation, and the primary
 // is as after one unbiased interaction.
 //
+// With an energy limit, a secondary whose kinetic energy is above it is kept only from the last sample,
+// with its weight not divided; those of the other samples are deleted. The last sample is one unbiased
+// draw, so the hard secondaries keep their expectation too, and they are made once, as without copies,
+// together with the primary's final state. This stops a rare hard interaction (a 100 GeV bremsstrahlung
+// photon) from starting N showers in one event.
+//
 // Unlike Geant4's own EM secondary splitting (G4EmBiasingManager), which splits only interactions with
 // exactly one secondary, this wrapper works for any process: ionisation or bremsstrahlung (one secondary),
 // pair production (two) or a decay in flight (the primary disappears). Decays at rest (AtRestDoIt) and the
@@ -31,9 +37,14 @@ namespace mu2e {
 
   class Mu2eG4ProcessCopier : public G4WrapperProcess {
   public:
-    // N per G4Region in `regions`, `elsewhere` (1: run once) in every other volume
-    Mu2eG4ProcessCopier(G4VProcess* wrapped, unsigned elsewhere,
-                        std::vector<std::pair<const G4Region*, unsigned>> const& regions);
+    struct Copies {
+      unsigned factor = 1;     // N; 1: run once
+      double maxEnergy = 0.;   // [MeV] kinetic energy above which secondaries are made once; 0: no limit
+    };
+
+    // per G4Region in `regions`, `elsewhere` in every other volume
+    Mu2eG4ProcessCopier(G4VProcess* wrapped, Copies elsewhere,
+                        std::vector<std::pair<const G4Region*, Copies>> const& regions);
 
     G4VParticleChange* PostStepDoIt(const G4Track& track, const G4Step& step) override;
 
@@ -41,11 +52,11 @@ namespace mu2e {
     void PrepareWorkerPhysicsTable(const G4ParticleDefinition& particle) override;
     void BuildWorkerPhysicsTable(const G4ParticleDefinition& particle) override;
 
-    unsigned factor(const G4Step& step) const;
+    Copies const& copies(const G4Step& step) const;
 
   private:
-    unsigned elsewhere_;
-    std::vector<std::pair<const G4Region*, unsigned>> regions_;
+    Copies elsewhere_;
+    std::vector<std::pair<const G4Region*, Copies>> regions_;
     std::vector<G4Track*> saved_;
   };
 

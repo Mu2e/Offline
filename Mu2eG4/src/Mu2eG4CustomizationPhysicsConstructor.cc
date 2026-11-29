@@ -40,18 +40,23 @@ namespace {
     std::vector<mu2e::Mu2eG4Config::ProcessCopies> requests;
     if (!phys.processCopies(requests)) { return; }
 
+    using Copies = mu2e::Mu2eG4ProcessCopier::Copies;
     struct Plan {
-      unsigned everywhere = 0;
-      std::vector<std::pair<const G4Region*, unsigned>> regions;
+      Copies everywhere;   // factor 1: not requested everywhere
+      std::vector<std::pair<const G4Region*, Copies>> regions;
     };
     std::map<std::pair<std::string, std::string>, Plan> plans;   // (particle, process)
     G4RegionStore* regionStore = G4RegionStore::GetInstance();
     for (const auto& req : requests) {
       const std::string pname = req.process();
-      const unsigned factor = req.factor();
-      if (factor < 2) {
+      const Copies copies{req.factor(), req.maxEnergy()};
+      if (copies.factor < 2) {
         throw cet::exception("BADINPUT")
-          << "physics.processCopies: factor for " << pname << " must be >= 2, got " << factor << "\n";
+          << "physics.processCopies: factor for " << pname << " must be >= 2, got " << copies.factor << "\n";
+      }
+      if (copies.maxEnergy < 0.) {
+        throw cet::exception("BADINPUT")
+          << "physics.processCopies: maxEnergy for " << pname << " must be >= 0, got " << copies.maxEnergy << "\n";
       }
       if (req.particles().empty()) {
         throw cet::exception("BADINPUT") << "physics.processCopies: no particles for " << pname << "\n";
@@ -64,12 +69,12 @@ namespace {
       }
       for (const auto& part : req.particles()) {
         Plan& plan = plans[{part, pname}];
-        if (plan.everywhere > 0 || (!hasRegions && !plan.regions.empty())) {
+        if (plan.everywhere.factor > 1 || (!hasRegions && !plan.regions.empty())) {
           throw cet::exception("BADINPUT")
             << "physics.processCopies: " << pname << " of " << part
             << " is requested everywhere and again in other entries\n";
         }
-        if (!hasRegions) { plan.everywhere = factor; continue; }
+        if (!hasRegions) { plan.everywhere = copies; continue; }
         for (const auto& rname : rnames) {
           const G4Region* region = regionStore->GetRegion(rname, false);
           if (region == nullptr) {
@@ -81,7 +86,7 @@ namespace {
                                                << pname << " of " << part << "\n";
             }
           }
-          plan.regions.emplace_back(region, factor);
+          plan.regions.emplace_back(region, copies);
         }
       }
     }
@@ -126,7 +131,7 @@ namespace {
       if (pmanager->RemoveProcess(proc) != proc) {
         throw cet::exception("BADINPUT") << "physics.processCopies: could not remove " << pname << " of " << part << "\n";
       }
-      auto* copier = new mu2e::Mu2eG4ProcessCopier(proc, plan.everywhere > 0 ? plan.everywhere : 1, plan.regions);
+      auto* copier = new mu2e::Mu2eG4ProcessCopier(proc, plan.everywhere, plan.regions);
       if (pmanager->AddProcess(copier, ordAtRest, ordAlongStep, ordPostStep) < 0) {
         throw cet::exception("BADINPUT") << "physics.processCopies: could not add the copier of " << pname
                                          << " to " << part << "\n";
@@ -138,8 +143,12 @@ namespace {
       if (print) {
         G4cout << "Mu2eG4 processCopies: " << pname << " of " << part << " (ordering " << ordAtRest << " "
                << ordAlongStep << " " << ordPostStep << ")";
-        if (plan.everywhere > 0) { G4cout << " factor " << plan.everywhere << " everywhere"; }
-        for (const auto& r : plan.regions) { G4cout << " " << r.first->GetName() << ":" << r.second; }
+        auto show = [](const Copies& c) {
+          G4cout << c.factor;
+          if (c.maxEnergy > 0.) { G4cout << " (once above " << c.maxEnergy << " MeV)"; }
+        };
+        if (plan.everywhere.factor > 1) { G4cout << " factor "; show(plan.everywhere); G4cout << " everywhere"; }
+        for (const auto& r : plan.regions) { G4cout << " " << r.first->GetName() << ":"; show(r.second); }
         G4cout << G4endl;
       }
     }

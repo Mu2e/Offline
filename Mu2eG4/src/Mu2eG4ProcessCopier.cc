@@ -11,8 +11,8 @@
 
 namespace mu2e {
 
-  Mu2eG4ProcessCopier::Mu2eG4ProcessCopier(G4VProcess* wrapped, unsigned elsewhere,
-                                           std::vector<std::pair<const G4Region*, unsigned>> const& regions)
+  Mu2eG4ProcessCopier::Mu2eG4ProcessCopier(G4VProcess* wrapped, Copies elsewhere,
+                                           std::vector<std::pair<const G4Region*, Copies>> const& regions)
     : G4WrapperProcess("", wrapped->GetProcessType())   // RegisterProcess appends the wrapped name to ""
     , elsewhere_(elsewhere)
     , regions_(regions) {
@@ -21,7 +21,7 @@ namespace mu2e {
     SetVerboseLevel(wrapped->GetVerboseLevel());
   }
 
-  unsigned Mu2eG4ProcessCopier::factor(const G4Step& step) const {
+  Mu2eG4ProcessCopier::Copies const& Mu2eG4ProcessCopier::copies(const G4Step& step) const {
     // a discrete interaction happens inside the volume of the pre-step point (a step that ends on a
     // boundary is limited by the geometry, not by this process)
     const G4VPhysicalVolume* pv = step.GetPreStepPoint()->GetPhysicalVolume();
@@ -34,8 +34,11 @@ namespace mu2e {
   }
 
   G4VParticleChange* Mu2eG4ProcessCopier::PostStepDoIt(const G4Track& track, const G4Step& step) {
-    const unsigned n = factor(step);
+    Copies const& c = copies(step);
+    const unsigned n = c.factor;
     if (n <= 1) { return pRegProcess->PostStepDoIt(track, step); }
+    const double emax = c.maxEnergy;
+    auto above = [emax](const G4Track* t) { return emax > 0. && t->GetKineticEnergy() > emax; };
 
     // Each call re-initializes the wrapped process's particle change from the track, which Geant4 has not
     // updated yet, so every call samples the same interaction. Clear() only resets the count of
@@ -49,15 +52,20 @@ namespace mu2e {
         pc->Clear();
       }
     }
-    // pc holds the final state of the last call, with its own secondaries
+    // pc holds the final state of the last call, with its own secondaries; those above maxEnergy keep
+    // their full weight
     const double inv = 1. / static_cast<double>(n);
     for (G4int j = 0; j < pc->GetNumberOfSecondaries(); ++j) {
       G4Track* t = pc->GetSecondary(j);
-      t->SetWeight(t->GetWeight() * inv);
+      if (!above(t)) { t->SetWeight(t->GetWeight() * inv); }
     }
     const bool byProcess = pc->IsSecondaryWeightSetByProcess();
     pc->SetSecondaryWeightByProcess(true);   // otherwise AddSecondary sets the parent's weight
     for (G4Track* t : saved_) {
+      if (above(t)) {   // made once, by the last sample
+        delete t;
+        continue;
+      }
       t->SetWeight(t->GetWeight() * inv);
       pc->AddSecondary(t);
     }
