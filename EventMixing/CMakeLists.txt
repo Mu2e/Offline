@@ -9,7 +9,6 @@ cet_make_library(
 cet_build_plugin(CosmicLivetimeRescaler art::module
     REG_SOURCE src/CosmicLivetimeRescaler_module.cc
     LIBRARIES REG
-      Offline::ConfigTools
       Offline::MCDataProducts
 )
 
