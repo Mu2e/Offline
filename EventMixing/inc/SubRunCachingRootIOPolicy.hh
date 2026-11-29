@@ -44,18 +44,16 @@ namespace mu2e {
       if(mixOp.branchType() == art::InEvent || seq.empty()) {
         return root().readFromFile(mixOp, seq);
       }
-      auto& c = cache_[&mixOp];
-      if(!c.valid || c.seq != seq) {
+      auto& c = cache_[&mixOp];   // a new entry has an empty seq, so it never matches
+      if(c.seq != seq) {
         c.products = root().readFromFile(mixOp, seq);
         c.seq = seq;
-        c.valid = true;
       }
       return c.products;
     }
 
   private:
     struct Cached {
-      bool valid{false};
       art::EntryNumberSequence seq;
       art::SpecProdList products;
     };
