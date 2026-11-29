@@ -19,7 +19,6 @@
 //     module_type   : CosmicLivetimeRescaler
 //     input         : "CosmicResampler:mixed:CosmicS2"
 //     scale         : 1.2891
-//     livetimeRange : [ 80, 100 ]  # optional: stop on a stored value outside it (s)
 //   }
 //   outputs.Output.outputCommands : [ "keep *_*_*_*",
 //     "drop mu2e::CosmicLivetime_CosmicResampler_mixed_CosmicS2" ]
@@ -33,12 +32,10 @@
 #include "canvas/Utilities/InputTag.h"
 #include "cetlib_except/exception.h"
 #include "fhiclcpp/types/Atom.h"
-#include "fhiclcpp/types/OptionalSequence.h"
 #include "messagefacility/MessageLogger/MessageLogger.h"
 
 #include "Offline/MCDataProducts/inc/CosmicLivetime.hh"
 
-#include <array>
 #include <memory>
 #include <string>
 
@@ -53,8 +50,6 @@ namespace mu2e {
                                        Comment("Stored CosmicLivetime with its process name, "
                                                "e.g. CosmicResampler:mixed:CosmicS2")};
       fhicl::Atom<double> scale{Name("scale"), Comment("Factor applied to the stored livetime")};
-      fhicl::OptionalSequence<double, 2u> livetimeRange{
-          Name("livetimeRange"), Comment("Stop if a stored livetime (s) is outside [min, max]")};
       fhicl::Atom<std::string> instance{Name("instance"), Comment("Output instance name"),
                                         "mixed"};
     };
@@ -69,8 +64,6 @@ namespace mu2e {
   private:
     art::InputTag input_;
     double scale_;
-    std::array<double, 2> range_{};
-    bool checkRange_;
     std::string instance_;
     unsigned nSubRuns_ = 0;
     double storedSum_ = 0.;
@@ -79,7 +72,7 @@ namespace mu2e {
 
   CosmicLivetimeRescaler::CosmicLivetimeRescaler(Parameters const& conf) :
       art::EDProducer{conf}, input_(conf().input()), scale_(conf().scale()),
-      checkRange_(conf().livetimeRange(range_)), instance_(conf().instance()) {
+      instance_(conf().instance()) {
     if (!(scale_ > 0.)) {
       throw cet::exception("BADCONFIG")
           << "CosmicLivetimeRescaler: scale must be positive, got " << scale_ << "\n";
@@ -90,12 +83,6 @@ namespace mu2e {
 
   void CosmicLivetimeRescaler::endSubRun(art::SubRun& sr) {
     const auto& old = *sr.getValidHandle<CosmicLivetime>(input_);
-    if (checkRange_ && !(old.liveTime() >= range_[0] && old.liveTime() <= range_[1])) {
-      throw cet::exception("BADINPUT")
-          << "CosmicLivetimeRescaler: run " << sr.run() << " subrun " << sr.subRun()
-          << ": stored livetime " << old.liveTime() << " s is outside [" << range_[0] << ", "
-          << range_[1] << "]\n";
-    }
     const float livetime = old.liveTime() * scale_;
     sr.put(std::make_unique<CosmicLivetime>(old.primaries(), old.area(), old.lowE(), old.highE(),
                                             old.fluxConstant(), livetime),
