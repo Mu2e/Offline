@@ -6,6 +6,7 @@
 #include <vector>
 #include <algorithm>
 #include <numeric>
+#include <cmath>
 
 #include "cetlib_except/exception.h"
 #include "fhiclcpp/ParameterSet.h"
@@ -732,6 +733,110 @@ namespace mu2e {
     }
 
     //================================================================
+    // Selects new tracks by how they were created: particle type, creator process, creator model
+    // (Geant4 >= 11) and kinetic energy at creation within +-tolerance of one of a list of line
+    // energies. Stacking cut only: at stacking the kinetic energy is still the creation energy, so a
+    // Geant4 line is a delta function, and killing the track there also removes everything it would
+    // have produced (Compton continuum etc.). Written to remove the Geant4 muonic Al 2p-1s X-ray
+    // (G4EmCaptureCascade, ~334.7 keV instead of the real 346.8 keV) and capture-made 27Mg from the
+    // STM beam samples.
+    //
+    //   pdgId     : particle type (default 22)
+    //   pdgIds    : several particle types instead of pdgId (e.g. an ion in its ground and excited states)
+    //   process   : creator process name, "" = any (e.g. "muMinusCaptureAtRest")
+    //   model     : creator model, "" = any; compared with the part of the Geant4 creator model
+    //               name after the last '_', as Mu2eG4TrackingAction does (e.g. "EMCascade")
+    //   energies  : line energies (MeV)
+    //   tolerance : half width of the window around each energy (MeV)
+    //   label     : name printed with the kill count at the end of the job (default "")
+    class CreationLine: virtual public IMu2eG4Cut,
+                        public IOHelper
+    {
+    public:
+      virtual bool steppingActionCut(const G4Step  *step);
+      virtual bool stackingActionCut(const G4Track *trk);
+
+      explicit CreationLine(const fhicl::ParameterSet& pset, const Mu2eG4ResourceLimits& lim);
+      virtual ~CreationLine();
+    private:
+      std::string label_;
+      std::vector<int> pdgIds_;
+      std::string process_;
+      std::string model_;
+      std::vector<double> energies_;
+      double tolerance_;
+
+      unsigned long nCalls_ = 0;  // stacking calls seen; 0 for the copy Mu2eG4 builds and drops at construction
+      unsigned long nKilled_ = 0;
+
+      std::string creatorModel(const G4Track* trk) const;
+      bool inWindow(double ekin) const;
+    };
+
+    CreationLine::CreationLine(const fhicl::ParameterSet& pset, const Mu2eG4ResourceLimits& lim)
+      : IOHelper(pset, lim)
+      , label_(pset.get<std::string>("label", ""))
+      , pdgIds_(pset.get<std::vector<int> >("pdgIds", std::vector<int>(1, pset.get<int>("pdgId", 22))))
+      , process_(pset.get<std::string>("process", ""))
+      , model_(pset.get<std::string>("model", ""))
+      , energies_(pset.get<std::vector<double> >("energies"))
+      , tolerance_(pset.get<double>("tolerance"))
+    {
+      if(energies_.empty() || tolerance_ <= 0.) {
+        throw cet::exception("CONFIG")<<"Mu2eG4Cuts::CreationLine: needs a non-empty energies list and tolerance > 0. "
+                                      <<"Error in pset = "<<pset.to_string()<<"\n";
+      }
+#if G4VERSION<=4100
+      if(!model_.empty()) {
+        throw cet::exception("CONFIG")<<"Mu2eG4Cuts::CreationLine: model selection needs Geant4 >= 11 (G4Track::GetCreatorModelName)\n";
+      }
+#endif
+    }
+
+    std::string CreationLine::creatorModel(const G4Track* trk) const {
+#if G4VERSION>4100
+      const std::string name = trk->GetCreatorModelName();
+      const size_t delPosition = name.find_last_of("_");
+      return (delPosition == std::string::npos) ? name : name.substr(delPosition+1);
+#else
+      return "";
+#endif
+    }
+
+    bool CreationLine::inWindow(double ekin) const {
+      for(const double e : energies_) {
+        if(std::abs(ekin - e) <= tolerance_) return true;
+      }
+      return false;
+    }
+
+    // Steps are not creations: never cut here
+    bool CreationLine::steppingActionCut(const G4Step *) {
+      return false;
+    }
+
+    bool CreationLine::stackingActionCut(const G4Track *trk) {
+      ++nCalls_;
+      const int pdgId = trk->GetDefinition()->GetPDGEncoding();
+      if(std::find(pdgIds_.begin(), pdgIds_.end(), pdgId) == pdgIds_.end()) return false;
+      if(!inWindow(trk->GetKineticEnergy())) return false;
+
+      G4VProcess const* creator = trk->GetCreatorProcess();
+      const std::string process = creator ? std::string(creator->GetProcessName()) : std::string("primary");
+      if(!process_.empty() && process != process_) return false;
+      if(!model_.empty() && creatorModel(trk) != model_) return false;
+
+      ++nKilled_;
+      return true;
+    }
+
+    CreationLine::~CreationLine() {
+      if(nCalls_ == 0) return; // never used for tracking: nothing to report
+      mf::LogPrint("Mu2eG4Cuts") << "Mu2eG4Cuts::CreationLine " << (label_.empty() ? "" : "[" + label_ + "] ")
+                                 << "killed " << nKilled_ << " tracks\n";
+    }
+
+    //================================================================
   } // end namespace Mu2eG4Cuts
 
   //================================================================
@@ -761,6 +866,8 @@ namespace mu2e {
     if(cuttype == "primary") return make_unique<PrimaryOnly>(pset, lim);
 
     if(cuttype == "constant") return make_unique<Constant>(pset, lim);
+
+    if(cuttype == "creationLine") return make_unique<CreationLine>(pset, lim);
 
     throw cet::exception("CONFIG")<< "mu2e::createMu2eG4Cuts(): can not parse pset = "<<pset.to_string()<<"\n";
   }
