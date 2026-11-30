@@ -44,6 +44,8 @@ namespace mu2e {
       // and, for a new Effect, a case in addCrossing that builds its KinKal material xing; a surface that is neither a Plane nor a Cylinder is searched with KinKal::intersect
       // and is never cut by withinReach; add a case to ExtrapolateSweepTest and, if optional, a KKExtrapConfig switch.
       SweepTargetCollection targets(bool updir) const;
+      // whether tracks are extrapolated upstream, through the IPA and the ST foils
+      bool upstream() const { return upstream_; }
       // end of job: how many tracks ranged out, and in how many KinKal refused to truncate the trajectory at the stop
       void printSummary(std::string const& label) const;
     private:

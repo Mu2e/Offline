@@ -102,7 +102,7 @@ namespace mu2e {
     fhicl::Atom<std::string> mustRegrow{ Name("MustRegrow"), Comment("Required track regrowing success for event to pass: 'None', 'Any' or 'All'")};
 
     fhicl::OptionalTable<KKExtrapConfig> extrapSettings { Name("ExtrapolationSettings") };
-    fhicl::OptionalTable<KKSTTransitConfig> stTransitSettings { Name("STTransitSettings"), Comment("If present, estimate the stopping target material transited by the fit (including extrapolation) and save it as TrkMaterialTransit, associated to the regrown KalSeed") };
+    fhicl::OptionalTable<KKSTTransitConfig> stTransitSettings { Name("STTransitSettings"), Comment("If present, estimate the stopping target material transited by the fit (including extrapolation) and save it as TrkMaterialTransit, associated to the regrown KalSeed. Requires ExtrapolationSettings with Upstream : true") };
   };
 
   class RegrowLoopHelix : public art::EDFilter {
@@ -192,6 +192,10 @@ namespace mu2e {
       produces<TrkMaterialTransitCollection>();
       produces<KalMaterialTransitAssns>();
     }
+    // the ST transit is only meaningful for trajectories extrapolated upstream through the ST
+    if(sttransit_ && !(extrap_ && extrap_->upstream()))
+      throw cet::exception("CONFIG") << "mu2e::RegrowLoopHelix: STTransitSettings requires ExtrapolationSettings with Upstream : true;"
+        << " without upstream extrapolation the fit never reaches the stopping target" << endl;
     if( fillMCAssns_){
       consumes<KalSeedMCAssns>(ksmca_T_);
       produces <KalSeedMCAssns>();

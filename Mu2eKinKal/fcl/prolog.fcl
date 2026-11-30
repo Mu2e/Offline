@@ -533,6 +533,7 @@ Mu2eKinKal : {
     HelixMask: {
       MinHelixMom : 0
     }
+    STTransitSettings : {} # record arcs transiting the ST
   }
 
   KLSeedFit : {
@@ -686,6 +687,7 @@ Mu2eKinKal : {
     ExtrapolationSettings :{
       @table::Mu2eKinKal.LHDRIFTXTRAP
     }
+    STTransitSettings : {} # record arcs transiting the ST
     Extend: false
     MustRegrow : "None"
   }

@@ -131,7 +131,7 @@ namespace mu2e {
     fhicl::Table<KKConfig> extSettings { Name("ExtensionSettings") };
     fhicl::OptionalTable<KKFinalConfig> finalSettings { Name("FinalSettings") };
     fhicl::OptionalTable<KKExtrapConfig> extrapSettings { Name("ExtrapolationSettings") };
-    fhicl::OptionalTable<KKSTTransitConfig> stTransitSettings { Name("STTransitSettings"), Comment("If present, estimate the stopping target material transited by the fit (including extrapolation) and save it as TrkMaterialTransit, associated to the KalSeed") };
+    fhicl::OptionalTable<KKSTTransitConfig> stTransitSettings { Name("STTransitSettings"), Comment("If present, estimate the stopping target material transited by the fit (including extrapolation) and save it as TrkMaterialTransit, associated to the KalSeed. Requires ExtrapolationSettings with Upstream : true") };
     // LoopHelix module specific config
     fhicl::OptionalAtom<double> slopeSigThreshold{ Name("SlopeSigThreshold"), Comment("Input helix seed slope significance threshold to assume the direction")};
     fhicl::OptionalAtom<std::string> fitDirection { Name("FitDirection"), Comment("Particle direction to fit, either \"upstream\" or \"downstream\"")};
@@ -236,6 +236,10 @@ namespace mu2e {
       if(settings().extrapSettings())extrap_ = make_unique<KKExtrap>(*settings().extrapSettings());
       // extrapolation runs under the extension config when there is one
       if(extrap_) extrap_->checkConfig(exconfig_.schedule().size() > 0 ? exconfig_ : config_);
+      // the ST transit is only meaningful for trajectories extrapolated upstream through the ST
+      if(sttransit_ && !(extrap_ && extrap_->upstream()))
+        throw cet::exception("CONFIG") << "mu2e::LoopHelixFit: STTransitSettings requires ExtrapolationSettings with Upstream : true;"
+          << " without upstream extrapolation the fit never reaches the stopping target" << endl;
 
       // setup optional fit finalization; this just updates the internals, not the fit result itself
       if(settings().finalSettings()){
