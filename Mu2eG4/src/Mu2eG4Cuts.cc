@@ -6,7 +6,6 @@
 #include <vector>
 #include <algorithm>
 #include <numeric>
-#include <cmath>
 
 #include "cetlib_except/exception.h"
 #include "fhiclcpp/ParameterSet.h"
@@ -20,6 +19,9 @@
 #include "Geant4/G4Track.hh"
 #include "Geant4/G4Step.hh"
 #include "Geant4/G4VProcess.hh"
+#include "Geant4/G4LogicalVolume.hh"
+#include "Geant4/G4Region.hh"
+#include "Geant4/G4RegionStore.hh"
 
 #include "Offline/Mu2eG4/inc/IMu2eG4Cut.hh"
 #include "Offline/Mu2eG4/inc/Mu2eG4ResourceLimits.hh"
@@ -406,54 +408,6 @@ namespace mu2e {
     }
 
     //================================================================
-    // True outside a regular octagonal prism along z: axis through center (x, y), faces at distance apothem from
-    // it (normal to x, y and the diagonals), z between z[0] and z[1]. The same as the union of its ten face planes
-    // (a point on a face is outside).
-    class OutsideOctagon: virtual public IMu2eG4Cut,
-                          public IOHelper
-    {
-    public:
-      virtual bool steppingActionCut(const G4Step  *step);
-      virtual bool stackingActionCut(const G4Track *trk);
-
-      explicit OutsideOctagon(const fhicl::ParameterSet& pset, const Mu2eG4ResourceLimits& lim);
-    private:
-      std::vector<double> center_, z_;
-      double apothem_;
-      bool cut_impl(const CLHEP::Hep3Vector& pos) const;
-    };
-
-    OutsideOctagon::OutsideOctagon(const fhicl::ParameterSet& pset, const Mu2eG4ResourceLimits& lim)
-      : IOHelper(pset, lim)
-      , center_(pset.get<std::vector<double> >("center"))
-      , z_(pset.get<std::vector<double> >("z"))
-      , apothem_(pset.get<double>("apothem"))
-    {
-      if(center_.size() != 2 || z_.size() != 2 || !(z_[0] < z_[1]) || !(apothem_ > 0.)) {
-        throw cet::exception("CONFIG") << "Mu2eG4Cuts: outsideOctagon needs center [x, y], z [zmin, zmax] and "
-                                       << "apothem > 0. Error in pset = " << pset.to_string() << "\n";
-      }
-    }
-
-    bool OutsideOctagon::cut_impl(const CLHEP::Hep3Vector& pos) const {
-      const double dx = pos.x() - center_[0], dy = pos.y() - center_[1], diag = apothem_ * M_SQRT2;
-      return pos.z() <= z_[0] || pos.z() >= z_[1] || std::abs(dx) >= apothem_ || std::abs(dy) >= apothem_ ||
-        std::abs(dx + dy) >= diag || std::abs(dx - dy) >= diag;
-    }
-
-    bool OutsideOctagon::steppingActionCut(const G4Step *step) {
-      const bool result = cut_impl(step->GetPostStepPoint()->GetPosition());
-      if(result && steppingOutput_) {
-        addHit(step);
-      }
-      return result;
-    }
-
-    bool OutsideOctagon::stackingActionCut(const G4Track *trk) {
-      return cut_impl(trk->GetPosition());
-    }
-
-    //================================================================
     // This triggers on steps crossing the plane, not just on the
     // post-step point being behind the plane.  Therefore it is a
     // factor of two slower than Plane, but is sometimes useful
@@ -494,29 +448,39 @@ namespace mu2e {
       virtual bool steppingActionCut(const G4Step  *step);
       virtual bool stackingActionCut(const G4Track *trk);
 
-      explicit VolumeCut(const fhicl::ParameterSet& pset, bool negate, const Mu2eG4ResourceLimits& lim);
+      // byRegion: the names are G4Regions, which hold their volumes' daughters too
+      explicit VolumeCut(const fhicl::ParameterSet& pset, bool negate, const Mu2eG4ResourceLimits& lim,
+                         bool byRegion = false);
       virtual void finishConstruction(const CLHEP::Hep3Vector& mu2eOriginInWorld) override;
     private:
       std::vector<std::string> volnames_;
       bool negate_;
+      bool byRegion_;
 
-      // cached pointers to physical volumes on the list
-      typedef std::set<const G4VPhysicalVolume*> KillerVolumesCache;
+      // cached pointers to the physical volumes (or G4Regions) on the list
+      typedef std::set<const void*> KillerVolumesCache;
       KillerVolumesCache killerVolumes_;
 
       bool cut_impl(const G4Track* trk);
     };
 
-    VolumeCut::VolumeCut(const fhicl::ParameterSet& pset, bool negate, const Mu2eG4ResourceLimits& lim)
+    VolumeCut::VolumeCut(const fhicl::ParameterSet& pset, bool negate, const Mu2eG4ResourceLimits& lim, bool byRegion)
       : IOHelper(pset, lim)
       , volnames_(pset.get<std::vector<std::string> >("pars"))
       , negate_(negate)
+      , byRegion_(byRegion)
     {}
 
     void VolumeCut::finishConstruction(const CLHEP::Hep3Vector& mu2eOriginInWorld) {
       IOHelper::finishConstruction(mu2eOriginInWorld);
       for(const auto& vol: volnames_) {
-        killerVolumes_.insert(getPhysicalVolumeOrThrow(vol));
+        if(byRegion_) {
+          const G4Region* r = G4RegionStore::GetInstance()->GetRegion(vol, false);
+          if(r == nullptr) { throw cet::exception("CONFIG") << "Mu2eG4Cuts: no G4Region named " << vol << "\n"; }
+          killerVolumes_.insert(r);
+        } else {
+          killerVolumes_.insert(getPhysicalVolumeOrThrow(vol));
+        }
       }
     }
 
@@ -526,7 +490,8 @@ namespace mu2e {
       // Volume is not defined when we are called from the stacking action.
       // This protection is important for the negated case.
       if(vol) {
-        KillerVolumesCache::const_iterator p = killerVolumes_.find(vol);
+        const void* key = byRegion_ ? static_cast<const void*>(vol->GetLogicalVolume()->GetRegion()) : vol;
+        KillerVolumesCache::const_iterator p = killerVolumes_.find(key);
         result = ( p != killerVolumes_.end() );
         if(negate_) result = !result;
       }
@@ -841,11 +806,12 @@ namespace mu2e {
     if(cuttype == "union") return make_unique<Union>(pset, lim);
     if(cuttype == "intersection") return make_unique<Intersection>(pset, lim);
     if(cuttype == "plane") return make_unique<Plane>(pset, lim);
-    if(cuttype == "outsideOctagon") return make_unique<OutsideOctagon>(pset, lim);
     if(cuttype == "observerPlane") return make_unique<ObserverPlane>(pset, lim);
 
     if(cuttype == "inVolume") return make_unique<VolumeCut>(pset, false, lim);
     if(cuttype == "notInVolume") return make_unique<VolumeCut>(pset, true, lim);
+    if(cuttype == "inRegion") return make_unique<VolumeCut>(pset, false, lim, true);
+    if(cuttype == "notInRegion") return make_unique<VolumeCut>(pset, true, lim, true);
 
     if(cuttype == "pdgId") return make_unique<ParticleIdCut>(pset, false, lim);
     if(cuttype == "notPdgId") return make_unique<ParticleIdCut>(pset, true, lim);
