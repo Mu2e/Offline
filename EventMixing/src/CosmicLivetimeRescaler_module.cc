@@ -1,6 +1,10 @@
 //
 // CosmicLivetimeRescaler: multiply a stored CosmicLivetime by a fixed factor.
 //
+// TEMPORARY: a one-off correction for cosmic samples made before Offline
+// v13_36_00. Remove this module, and Production/JobConfig/cosmic/RescaleLivetime.fcl,
+// once no such sample is in use.
+//
 // Use: correct cosmic samples resampled before Mu2e/Offline#1940 (Offline
 // v13_36_00). Their stage-2 CosmicLivetime holds floor(N/G) times the stage-1
 // livetime instead of N/G times it (N stage-2 draws, G stage-1 post-filter
