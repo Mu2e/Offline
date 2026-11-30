@@ -14,13 +14,15 @@
 //   main stream   (forcedDecayStream: false): events whose primary muon decays in flight before T are dropped;
 //   forced stream (forcedDecayStream: true):  only those events are kept, every weight times 1 - exp(-T / 2196.98 ns).
 // Each stream normalized to its own livetime, the two add up to the unbiased sample: exact for one primary muon per
-// event, approximate (and counted) for several.
+// event, approximate (and counted) for several. Approximate also for muons made in the event: the forced stream
+// forces their decays too, without a weight for it (rare: they must decay in flight to matter).
 #ifndef Sources_inc_FamilySplitRules_hh
 #define Sources_inc_FamilySplitRules_hh
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <string>
 #include <vector>
 
 #include "canvas/Persistency/Provenance/ProductID.h"
@@ -57,6 +59,16 @@ namespace mu2e {
     }
 
     double baseWeight() const { return baseWeight_; }
+    // an empty summary that records this rule (FamilySplitCounter)
+    FamilySplitSummary emptySummary() const { return FamilySplitSummary(window_, forcedStream_); }
+    // throws unless `s` was counted with this rule: a source of the other stream would drop the file's events
+    void checkRule(FamilySplitSummary const& s, std::string const& where) const {
+      if (s.forcedDecayStream() != forcedStream_ || std::abs(s.muonDecayWindow() - window_) > 1.e-9 * window_) {
+        throw cet::exception("FamilySplitRules")
+          << where << ": stage-2 counts made with muonDecayWindow " << s.muonDecayWindow() << " forcedDecayStream "
+          << s.forcedDecayStream() << ", this job has " << window_ << " " << forcedStream_ << "\n";
+      }
+    }
     unsigned long nMultiMuon() const { return nMultiMuon_; }
     unsigned long nLateForced() const { return nLateForced_; }
 

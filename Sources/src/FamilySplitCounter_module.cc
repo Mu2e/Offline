@@ -44,7 +44,7 @@ namespace mu2e {
     produces<FamilySplitSummary, art::InSubRun>();
   }
 
-  void FamilySplitCounter::beginSubRun(art::SubRun&) { subRun_ = FamilySplitSummary(); }
+  void FamilySplitCounter::beginSubRun(art::SubRun&) { subRun_ = rules_.emptySummary(); }
 
   void FamilySplitCounter::produce(art::Event& event) {
     auto const& simsH = event.getValidHandle<SimParticleCollection>(simsTag_);

@@ -5,6 +5,9 @@
 // Output event number = input event number * stride + j. Configuration: Production/JobConfig/cosmic/S2FamilySplitMain.fcl.
 // One family per event lets downstream stages count events, and keeps two split alternatives of one interaction
 // out of one event. Which particles are forced, and the muon-decay rule: FamilySplitRules.hh.
+// Two approximations, both exact for single-particle rates: the stripped-event weight is a file average (below),
+// and two forced particles never share an event, also when they came together (the e+ and e- of one pair-production
+// draw, two copied stage-1 particles of one event), so effects of one on the reconstruction of the other are lost.
 //
 // Every output event carries an EventWeight (label `weightLabel`), times the base weight of the muon-decay rule:
 //   family event:   the weight of its forced particle (1/N);
@@ -315,7 +318,6 @@ namespace mu2e {
       if (p == nullptr) {
         throw cet::exception("FamilySplitSource") << "SimParticle key " << k << " not in the collection\n";
       }
-      if (std::abs(p->pdgId()) == PDGCode::mu_minus) { result = -1; break; }
       if (!p->hasParent() || p->parent().id() != simsPID_) { result = -1; break; }
       k = p->parent().key();
     }
@@ -377,6 +379,7 @@ namespace mu2e {
       SubRunProducts sp{srAux->beginTime(), srLive_.read(i), std::nullopt, std::nullopt, srSummary_.read(i)};
       if (auto const* c = srCount_.readIfPresent(i)) { sp.count = *c; }
       if (auto const* n = srNorm_.readIfPresent(i)) { sp.norm = *n; }
+      rules_.checkRule(sp.summary, filename);
       subRunProducts_.emplace(srAux->id(), sp);
     }
     subRuns->ResetBranchAddresses();
@@ -418,6 +421,7 @@ namespace mu2e {
     if (events_) { events_->ResetBranchAddresses(); }
     events_ = nullptr;
     file_.reset();
+    lastRun_ = 0;   // art drops its run at a file boundary, so the next event needs a new one, also for the same run
   }
 
   bool FamilySplitSourceDetail::readNext(art::RunPrincipal* const&, art::SubRunPrincipal* const&,
