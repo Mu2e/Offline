@@ -383,9 +383,9 @@ namespace mu2e {
     if(config_.debug() > 0){
       std::cout << "KinKalGeomCheck: " << elems.size() << " elements (Mu2e coordinates, mm)" << std::endl;
       for(auto const& el : elems){
-        auto const c = det->toMu2e(CLHEP::Hep3Vector(el.center.X(),el.center.Y(),el.center.Z()));
+        auto const c = el.center + VEC3(det->getOrigin());
         std::cout << "  " << std::setw(22) << std::left << el.name << std::right << " " << std::setw(16) << el.material
-          << " center (" << c.x() << "," << c.y() << "," << c.z() << ") w " << el.wdir;
+          << " center (" << c.X() << "," << c.Y() << "," << c.Z() << ") w " << el.wdir;
         if(el.shape == KKGeomCheck::Element::box) std::cout << " halves u " << el.uhalf << " v " << el.vhalf << " w " << el.whalf << " udir " << el.udir;
         else std::cout << " r " << el.rin << "-" << el.rout << " half length " << el.whalf;
         std::cout << std::endl;
@@ -425,9 +425,9 @@ namespace mu2e {
 
   KinKal::VEC3 KinKalGeomCheck::toGDML(VEC3 const& detpos) const {
     GeomHandle<DetectorSystem> det;
-    auto const m = det->toMu2e(CLHEP::Hep3Vector(detpos.X(),detpos.Y(),detpos.Z()));
+    auto const m = detpos + VEC3(det->getOrigin());
     auto const& off = config_.gdmlOffset();
-    return VEC3(0.1*(m.x()+off[0]),0.1*(m.y()+off[1]),0.1*(m.z()+off[2]));
+    return VEC3(0.1*(m.X()+off[0]),0.1*(m.Y()+off[1]),0.1*(m.Z()+off[2]));
   }
 
   std::string KinKalGeomCheck::g4Material(VEC3 const& detpos, std::string* volname) const {
@@ -609,8 +609,8 @@ namespace mu2e {
         ++nbad; ++sum.nbad;
         if(config_.debug() > 1){
           GeomHandle<DetectorSystem> det;
-          auto const m = det->toMu2e(CLHEP::Hep3Vector(start.X(),start.Y(),start.Z()));
-          std::cout << "  BAD ray to " << sector.sname_ << " start (" << m.x() << "," << m.y() << "," << m.z() << ") dir " << dir
+          auto const m = start + VEC3(det->getOrigin());
+          std::cout << "  BAD ray to " << sector.sname_ << " start (" << m.X() << "," << m.Y() << "," << m.Z() << ") dir " << dir
             << " G4 " << g4p << "+" << g4c << " KinKal " << kkp << "+" << kkc << " g/cm^2" << std::endl;
         }
       }
