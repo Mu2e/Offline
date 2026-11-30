@@ -6,6 +6,14 @@
 // then onto the radial and z directions (their correlation is ignored).  The time integral of speed times that probability is
 // the expected path length in the volume.  Multiplying by the foil fill factor (total foil volume / bounding volume) estimates the
 // expected path length through foil material.  The energy loss is estimated from the total material path length of each arc.
+// The energy loss variance includes the straggling for that expected path length, and (optionally) the variance from the discrete
+// nature of the material: a particle either crosses a foil, losing the energy for a full foil traversal, or misses it, losing nothing.
+// For each arc, with P the peak probability of being inside the bounding volume and L1 = t/|cos(theta)| the path through one foil
+// (t the mean foil thickness, theta the angle between the velocity and the ST axis at the peak), the expected number of foil crossings
+// is N = matlen/L1.  Given the particle is inside the volume it crosses n = N/P foils on average; the actual number is floor(n) or
+// floor(n)+1, with q = n - floor(n) the probability of the latter.  The variance of the number of crossings is then
+//   Var(N) = P(1-P) n^2 + P q(1-q)
+// and the energy loss variance is increased by Var(N) E1^2, with E1 the energy loss of a single foil crossing.
 // Each contiguous sweep of the trajectory through the volume is recorded as a separate TrkArcTransit.
 // The ST geometry (KinKalGeom) and material (KKMaterial) come from the GeometryService.
 //
@@ -33,12 +41,13 @@ namespace mu2e {
     fhicl::Atom<double> stepSize { Name("StepSize"), Comment("Time integration step (ns)"), 0.01 };
     fhicl::Atom<double> pad { Name("Pad"), Comment("Trajectory points further than this from the bounding volume are skipped (mm)"), 100.0 };
     fhicl::Atom<double> minProb { Name("MinProb"), Comment("Minimum probability of being inside the bounding volume for a point to belong to an arc"), 1.0e-6 };
+    fhicl::Atom<bool> hitMissVar { Name("HitMissVariance"), Comment("Include the variance from crossing or missing discrete foils in the energy loss variance"), true };
   };
 
   class KKSTTransit {
     public:
       using Config = KKSTTransitConfig;
-      explicit KKSTTransit(Config const& config) : dt_(config.stepSize()), pad_(config.pad()), pmin_(config.minProb()) {
+      explicit KKSTTransit(Config const& config) : dt_(config.stepSize()), pad_(config.pad()), pmin_(config.minProb()), hitmiss_(config.hitMissVar()) {
         if(dt_ <= 0.0) throw cet::exception("RECO") << "KKSTTransit: StepSize must be positive";
       }
       // (re)load the ST geometry and material; must be called when the geometry is available (ie beginRun)
@@ -47,8 +56,12 @@ namespace mu2e {
       template <class KTRAJ> TrkMaterialTransit STTransit(KinKal::ParticleTrajectory<KTRAJ> const& ptraj) const;
     private:
       double dt_, pad_, pmin_; // configuration
+      bool hitmiss_; // include the foil hit/miss variance
       double zlo_ = 0.0, zhi_ = 0.0, rin_ = 0.0, rout_ = 0.0; // bounding volume
       double fill_ = 0.0; // foil volume fill factor of the bounding volume
+      double thick_ = 0.0; // mean foil thickness (area-weighted)
+      double mincos_ = 0.0; // minimum |cos(theta)| used for the single foil path length, which limits it to the foil radial extent
+      KinKal::VEC3 axis_ = KinKal::VEC3(0.0,0.0,1.0); // ST axis (foil normal)
       SurfaceId szlo_, szhi_; // bounding disks at low and high z
       bool hasInner_ = false;
       std::shared_ptr<MatEnv::DetMaterial> mat_; // foil material
@@ -68,11 +81,17 @@ namespace mu2e {
     bool frontlow = st.front().center().Z() < st.back().center().Z();
     szlo_ = frontlow ? SurfaceId(SurfaceIdEnum::ST_Front) : SurfaceId(SurfaceIdEnum::ST_Back);
     szhi_ = frontlow ? SurfaceId(SurfaceIdEnum::ST_Back) : SurfaceId(SurfaceIdEnum::ST_Front);
-    double foilvol(0.0);
+    double foilvol(0.0), foilarea(0.0);
     for(size_t ifoil=0; ifoil < st.foils().size(); ++ifoil){
       auto const& foil = st.foil(ifoil);
-      foilvol += (foil.outerRadius()*foil.outerRadius() - foil.innerRadius()*foil.innerRadius())*st.foilThickness(ifoil);
+      double area = foil.outerRadius()*foil.outerRadius() - foil.innerRadius()*foil.innerRadius();
+      foilarea += area;
+      foilvol += area*st.foilThickness(ifoil);
     }
+    if(foilarea <= 0.0) throw cet::exception("RECO") << "KKSTTransit: no ST foils";
+    thick_ = foilvol/foilarea;
+    mincos_ = std::min(1.0,thick_/(rout_ - rin_));
+    axis_ = outer.axis().Unit();
     double boundvol = (rout_*rout_ - rin_*rin_)*(zhi_ - zlo_);
     if(boundvol <= 0.0) throw cet::exception("RECO") << "KKSTTransit: empty ST bounding volume";
     fill_ = foilvol/boundvol;
@@ -96,16 +115,26 @@ namespace mu2e {
     bool inarc(false);
     SurfaceId slimit; // limiting surface at the latest point in an arc
     double mass = ptraj.mass();
+    double pmax(0.0), cmax(1.0); // peak probability of the current arc and |cos(theta)| there
     // close an arc: compute its material and energy loss
     auto close = [&](){
       arc.matlen_ = fill_*arc.vollen_;
       if(arc.matlen_ > 0.0 && arc.mom_ > 0.0){
         arc.eloss_ = -mat_->energyLoss(arc.mom_,arc.matlen_,mass); // DetMaterial energy loss is negative
         arc.elossvar_ = mat_->energyLossVar(arc.mom_,arc.matlen_,mass);
+        if(hitmiss_ && pmax > 0.0){
+          double l1 = thick_/std::max(cmax,mincos_); // path length through a single foil
+          double e1 = -mat_->energyLoss(arc.mom_,l1,mass); // energy loss of a single foil crossing
+          double nin = arc.matlen_/(l1*pmax); // mean number of foil crossings given the particle is inside the volume
+          double q = nin - std::floor(nin);
+          double varn = pmax*(1.0-pmax)*nin*nin + pmax*q*(1.0-q);
+          arc.elossvar_ += varn*e1*e1;
+        }
       }
       retval.arcs_.push_back(arc);
       arc = TrkArcTransit();
       inarc = false;
+      pmax = 0.0;
     };
     double time = range.begin() + 0.5*dt_;
     while(time < range.end()){
@@ -150,6 +179,10 @@ namespace mu2e {
             arc.mom_ = ptraj.momentum(time);
           }
           arc.vollen_ += prob*speed*dt_;
+          if(prob > pmax){
+            pmax = std::min(prob,1.0);
+            cmax = std::fabs(vdir.Dot(axis_));
+          }
           arc.texit_ = time + 0.5*dt_;
           arc.sexit_ = slimit;
         }

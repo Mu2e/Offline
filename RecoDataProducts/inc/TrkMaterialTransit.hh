@@ -29,7 +29,7 @@ namespace mu2e {
     float matlen_ = 0.0; // expected path length through material = fill factor * vollen_ (mm)
     float mom_ = 0.0; // scalar momentum at the arc entrance (MeV/c)
     float eloss_ = 0.0; // energy loss estimated for the expected material path length matlen_ (MeV, positive for a loss)
-    float elossvar_ = 0.0; // Variance of that energy loss (MeV^2)
+    float elossvar_ = 0.0; // Variance of that energy loss (MeV^2), including straggling and (optionally) the variance from crossing or missing discrete elements in the transit
     TrkArcTransit() {}
     double duration() const { return texit_ - tentry_; }
   };
