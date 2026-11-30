@@ -18,7 +18,8 @@
 //     1  - one or more tracks were stopped in SteppingAction because they took too many steps.
 //          Usually these are particles trapped in the field. (or killed by the Field Propagator)
 //     10 - The SimParticleCollection has overflowed.  So there can be hits that point back to
-//          a Simparticle that is not in the collection.
+//          a Simparticle that is not in the collection.  By default (ResourceLimits.stopAtSimParticleLimit)
+//          Mu2eG4 also aborts the Geant4 event at that point, so the event is not simulated to its end.
 //
 // C++ includes
 #include <iosfwd>

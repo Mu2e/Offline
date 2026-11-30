@@ -28,6 +28,7 @@
 #include "Offline/DataProducts/inc/PDGCode.hh"
 
 #include "canvas/Persistency/Common/Ptr.h"
+#include "canvas/Persistency/Common/setPtr.h"
 
 #include "cetlib/map_vector.h"
 
@@ -208,9 +209,8 @@ namespace mu2e {
     int              startFloatLevelBaseIndex() const { return _ion.floatLevelBaseIndex;};
 
     // Geant4 track weight at the start of the track (G4Track::GetWeight): 1 unless an event-biasing
-    // method made the track, e.g. Mu2eG4 physics.processCopies, which gives each of N alternative
-    // secondaries 1/N of their parent's weight; descendants inherit it.
-    // Files written before this member existed read 1.
+    // method gave the track another one (for example N alternative secondaries with 1/N of their
+    // parent's weight each); descendants inherit it. Files written before this member existed read 1.
     double weight() const { return _weight; }
     void   setWeight(double w) { _weight = w; }
 
@@ -307,6 +307,16 @@ namespace mu2e {
 
   };
   typedef cet::map_vector<mu2e::SimParticle> SimParticleCollection;
+
+  // Ptr<SimParticle> resolution (art::Wrapper finds this by ADL): skips art's per-call type-name comparison
+  inline void setPtr(SimParticleCollection const& coll, std::type_info const& toType, unsigned long key,
+                     void const*& ptr) {
+    if (toType == typeid(SimParticle)) {
+      ptr = &coll.findOrThrow(cet::map_vector_key{key})->second;
+    } else {
+      art::setPtr(coll, toType, key, ptr);
+    }
+  }
   typedef art::Ptr<mu2e::SimParticle> SimParticlePtr;
   typedef std::vector<mu2e::SimParticlePtr> SimParticlePtrCollection;
 

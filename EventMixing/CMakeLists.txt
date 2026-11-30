@@ -6,6 +6,12 @@ cet_make_library(
       Offline::MCDataProducts
 )
 
+cet_build_plugin(CosmicLivetimeRescaler art::module
+    REG_SOURCE src/CosmicLivetimeRescaler_module.cc
+    LIBRARIES REG
+      Offline::MCDataProducts
+)
+
 cet_build_plugin(MixBackgroundFrames art::module
     REG_SOURCE src/MixBackgroundFrames_module.cc
     LIBRARIES REG
