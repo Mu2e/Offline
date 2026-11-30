@@ -13,10 +13,8 @@
 // together with the primary's final state. This stops a rare hard interaction (a 100 GeV bremsstrahlung
 // photon) from starting N showers in one event.
 //
-// Unlike Geant4's own EM secondary splitting (G4EmBiasingManager), which splits only interactions with
-// exactly one secondary, this wrapper works for any process: ionisation or bremsstrahlung (one secondary),
-// pair production (two) or a decay in flight (the primary disappears). Decays at rest (AtRestDoIt) and the
-// continuous part (AlongStepDoIt) are passed through unchanged.
+// It works for any number of secondaries (pair production) and for decays in flight. Decays at rest
+// (AtRestDoIt) and the continuous part (AlongStepDoIt) are passed through unchanged.
 //
 // The wrapper keeps the name, type and subtype of the wrapped process, so the creation codes of the
 // secondaries and the stopping code of the primary do not change. N depends on the G4Region of the volume
@@ -48,7 +46,7 @@ namespace mu2e {
 
     G4VParticleChange* PostStepDoIt(const G4Track& track, const G4Step& step) override;
 
-    // G4WrapperProcess forwards these to the plain (master) versions of the wrapped process
+    // G4WrapperProcess would call the master versions of the wrapped process
     void PrepareWorkerPhysicsTable(const G4ParticleDefinition& particle) override;
     void BuildWorkerPhysicsTable(const G4ParticleDefinition& particle) override;
 

@@ -97,11 +97,7 @@ namespace mu2e {
       fhicl::Atom<size_t> minTrackerStepPoints {Name("minTrackerStepPoints"), 15};
     };
 
-    // Make every interaction of one process N times where it happens (Mu2eG4ProcessCopier): the
-    // secondaries of all N samples are kept with weight 1/N, the primary continues with the last sample.
-    // Secondaries above maxEnergy are kept from the last sample only, at full weight, so a rare hard one
-    // (a 100 GeV bremsstrahlung photon) is not made N times.
-    // Works for interactions with any number of secondaries (pair production) and for decays in flight.
+    // Make every interaction of one process N times where it happens: see Mu2eG4ProcessCopier.hh
     struct ProcessCopies {
       using Name = fhicl::Name;
       using Comment = fhicl::Comment;

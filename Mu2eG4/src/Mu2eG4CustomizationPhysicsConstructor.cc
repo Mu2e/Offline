@@ -34,8 +34,7 @@ namespace {
   // Replace each requested process of each requested particle by a Mu2eG4ProcessCopier that wraps it.
   // Runs on the master and on every worker thread in the same order, so the process lists stay aligned
   // (Geant4 pairs a worker's process with the master's one by its index in the list).
-  void activateProcessCopies(const mu2e::Mu2eG4Config::Physics& phys,
-                             const mu2e::Mu2eG4Config::Debug& debug) {
+  void activateProcessCopies(const mu2e::Mu2eG4Config::Physics& phys) {
 
     std::vector<mu2e::Mu2eG4Config::ProcessCopies> requests;
     if (!phys.processCopies(requests)) { return; }
@@ -91,7 +90,6 @@ namespace {
       }
     }
 
-    const bool print = G4Threading::IsMasterThread() || debug.diagLevel() > 0;
     G4ParticleTable* ptable = G4ParticleTable::GetParticleTable();
     for (const auto& [key, plan] : plans) {
       const auto& [part, pname] = key;
@@ -100,16 +98,9 @@ namespace {
         throw cet::exception("BADINPUT") << "physics.processCopies: unknown particle " << part << "\n";
       }
       G4ProcessManager* pmanager = particle->GetProcessManager();
-      if (pmanager == nullptr) {
-        throw cet::exception("BADINPUT") << "physics.processCopies: " << part << " has no process manager\n";
-      }
       G4VProcess* proc = pmanager->GetProcess(pname);
       if (proc == nullptr) {
         throw cet::exception("BADINPUT") << "physics.processCopies: " << part << " has no process named " << pname << "\n";
-      }
-      if (dynamic_cast<G4WrapperProcess*>(proc) != nullptr) {
-        throw cet::exception("BADINPUT") << "physics.processCopies: " << pname << " of " << part
-                                         << " is already wrapped\n";
       }
       const G4int ordAtRest = pmanager->GetProcessOrdering(proc, idxAtRest);
       const G4int ordAlongStep = pmanager->GetProcessOrdering(proc, idxAlongStep);
@@ -118,25 +109,11 @@ namespace {
         throw cet::exception("BADINPUT") << "physics.processCopies: " << pname << " of " << part
                                          << " has no discrete (PostStep) part\n";
       }
-      if (pmanager->RemoveProcess(proc) != proc) {
-        throw cet::exception("BADINPUT") << "physics.processCopies: could not remove " << pname << " of " << part << "\n";
-      }
       auto* copier = new mu2e::Mu2eG4ProcessCopier(proc, plan.everywhere, plan.regions);
-      if (pmanager->AddProcess(copier, ordAtRest, ordAlongStep, ordPostStep) < 0) {
-        throw cet::exception("BADINPUT") << "physics.processCopies: could not add the copier of " << pname
-                                         << " to " << part << "\n";
+      if (pmanager->RemoveProcess(proc) != proc || pmanager->AddProcess(copier, ordAtRest, ordAlongStep, ordPostStep) < 0) {
+        throw cet::exception("BADINPUT") << "physics.processCopies: could not replace " << pname << " of " << part << "\n";
       }
-      if (print) {
-        G4cout << "Mu2eG4 processCopies: " << pname << " of " << part << " (ordering " << ordAtRest << " "
-               << ordAlongStep << " " << ordPostStep << ")";
-        auto show = [](const Copies& c) {
-          G4cout << c.factor;
-          if (c.maxEnergy > 0.) { G4cout << " (once above " << c.maxEnergy << " MeV)"; }
-        };
-        if (plan.everywhere.factor > 1) { G4cout << " factor "; show(plan.everywhere); G4cout << " everywhere"; }
-        for (const auto& r : plan.regions) { G4cout << " " << r.first->GetName() << ":"; show(r.second); }
-        G4cout << G4endl;
-      }
+      if (G4Threading::IsMasterThread()) { G4cout << "Mu2eG4 processCopies: " << pname << " of " << part << G4endl; }
     }
   }
 
@@ -197,9 +174,8 @@ namespace mu2e {
     // swap Bertini Cascade with Precompound model in G4MuonMinusCapture if requested
     switchCaptureDModel(*phys_, *debug_);
 
-    // repeat the interactions of some processes (muon knock-ons, bremsstrahlung, pair production, decays in
-    // flight) if requested: Geant4 secondary splitting with any number of secondaries
-    activateProcessCopies(*phys_, *debug_);
+    // repeat the interactions of some processes if requested (Mu2eG4ProcessCopier)
+    activateProcessCopies(*phys_);
 
     // use more accurate boundary crossing algorithm for muons and hadrons
     // place this late in the setup sequence to avoid a subsequent change

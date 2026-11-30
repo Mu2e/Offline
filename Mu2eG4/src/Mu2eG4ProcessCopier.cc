@@ -24,9 +24,7 @@ namespace mu2e {
   Mu2eG4ProcessCopier::Copies const& Mu2eG4ProcessCopier::copies(const G4Step& step) const {
     // a discrete interaction happens inside the volume of the pre-step point (a step that ends on a
     // boundary is limited by the geometry, not by this process)
-    const G4VPhysicalVolume* pv = step.GetPreStepPoint()->GetPhysicalVolume();
-    if (pv == nullptr) { return elsewhere_; }
-    const G4Region* region = pv->GetLogicalVolume()->GetRegion();
+    const G4Region* region = step.GetPreStepPoint()->GetPhysicalVolume()->GetLogicalVolume()->GetRegion();
     for (auto const& r : regions_) {
       if (r.first == region) { return r.second; }
     }

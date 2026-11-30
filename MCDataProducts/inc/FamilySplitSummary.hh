@@ -1,10 +1,7 @@
-// FamilySplitSummary: per-SubRun counts of a cosmic stage-2 job made with Geant4 secondary splitting, taken by
-// FamilySplitCounter before any event selection that follows it. FamilySplitSource (with countsLabel) weights
-// the stripped events with them instead of with the events it finds in its input file, so that stage 2 may
-// write only the events a later selection needs:
-//   stripped-event weight = 1 - sumWeights / nKept
-// nEvents: events the counter saw; nKept: those kept by the source's muon-decay rule; sumWeights: the sum of
-// weights (1/N) of the forced families of the kept events.
+// FamilySplitSummary: per-SubRun counts of a cosmic stage-2 job made with Geant4 secondary splitting, written by
+// FamilySplitCounter before the stage-2 event selection: nEvents events, nKept kept by the muon-decay rule, and
+// sumWeights, the sum of the weights of their forced families. FamilySplitSource weights its stripped events with
+// 1 - sumWeights / nKept.
 #ifndef MCDataProducts_inc_FamilySplitSummary_hh
 #define MCDataProducts_inc_FamilySplitSummary_hh
 

@@ -6,7 +6,7 @@
 #include <vector>
 #include <algorithm>
 #include <numeric>
-#include <unordered_map>
+#include <cmath>
 
 #include "cetlib_except/exception.h"
 #include "fhiclcpp/ParameterSet.h"
@@ -406,6 +406,54 @@ namespace mu2e {
     }
 
     //================================================================
+    // True outside a regular octagonal prism along z: axis through center (x, y), faces at distance apothem from
+    // it (normal to x, y and the diagonals), z between z[0] and z[1]. The same as the union of its ten face planes
+    // (a point on a face is outside).
+    class OutsideOctagon: virtual public IMu2eG4Cut,
+                          public IOHelper
+    {
+    public:
+      virtual bool steppingActionCut(const G4Step  *step);
+      virtual bool stackingActionCut(const G4Track *trk);
+
+      explicit OutsideOctagon(const fhicl::ParameterSet& pset, const Mu2eG4ResourceLimits& lim);
+    private:
+      std::vector<double> center_, z_;
+      double apothem_;
+      bool cut_impl(const CLHEP::Hep3Vector& pos) const;
+    };
+
+    OutsideOctagon::OutsideOctagon(const fhicl::ParameterSet& pset, const Mu2eG4ResourceLimits& lim)
+      : IOHelper(pset, lim)
+      , center_(pset.get<std::vector<double> >("center"))
+      , z_(pset.get<std::vector<double> >("z"))
+      , apothem_(pset.get<double>("apothem"))
+    {
+      if(center_.size() != 2 || z_.size() != 2 || !(z_[0] < z_[1]) || !(apothem_ > 0.)) {
+        throw cet::exception("CONFIG") << "Mu2eG4Cuts: outsideOctagon needs center [x, y], z [zmin, zmax] and "
+                                       << "apothem > 0. Error in pset = " << pset.to_string() << "\n";
+      }
+    }
+
+    bool OutsideOctagon::cut_impl(const CLHEP::Hep3Vector& pos) const {
+      const double dx = pos.x() - center_[0], dy = pos.y() - center_[1], diag = apothem_ * M_SQRT2;
+      return pos.z() <= z_[0] || pos.z() >= z_[1] || std::abs(dx) >= apothem_ || std::abs(dy) >= apothem_ ||
+        std::abs(dx + dy) >= diag || std::abs(dx - dy) >= diag;
+    }
+
+    bool OutsideOctagon::steppingActionCut(const G4Step *step) {
+      const bool result = cut_impl(step->GetPostStepPoint()->GetPosition());
+      if(result && steppingOutput_) {
+        addHit(step);
+      }
+      return result;
+    }
+
+    bool OutsideOctagon::stackingActionCut(const G4Track *trk) {
+      return cut_impl(trk->GetPosition());
+    }
+
+    //================================================================
     // This triggers on steps crossing the plane, not just on the
     // post-step point being behind the plane.  Therefore it is a
     // factor of two slower than Plane, but is sometimes useful
@@ -703,8 +751,7 @@ namespace mu2e {
     //================================================================
     // True for a track made by one of the named Geant4 processes (creatorProcess), or by none of them
     // (notCreatorProcess). A primary has no creator process and matches no name. The names are Geant4's
-    // (G4VProcess::GetProcessName, e.g. eIoni, eBrem, conv, compt, phot, annihil, muIoni). Cuts live in
-    // per-thread storage, so the cache of process objects needs no lock.
+    // (G4VProcess::GetProcessName, e.g. eIoni, eBrem, conv, compt, phot, annihil, muIoni).
     class CreatorProcessCut: virtual public IMu2eG4Cut,
                              public IOHelper
     {
@@ -716,7 +763,6 @@ namespace mu2e {
     private:
       std::vector<std::string> names_;
       bool negate_;
-      std::unordered_map<const G4VProcess*, bool> cache_;
       bool cut_impl(const G4Track* trk);
     };
 
@@ -731,17 +777,9 @@ namespace mu2e {
     }
 
     bool CreatorProcessCut::cut_impl(const G4Track* trk) {
-      bool found = false;
       const G4VProcess* proc = trk->GetCreatorProcess();
-      if(proc != nullptr) {
-        const auto it = cache_.find(proc);
-        if(it != cache_.end()) {
-          found = it->second;
-        } else {
-          found = std::find(names_.begin(), names_.end(), proc->GetProcessName()) != names_.end();
-          cache_.emplace(proc, found);
-        }
-      }
+      const bool found = proc != nullptr &&
+        std::find(names_.begin(), names_.end(), proc->GetProcessName()) != names_.end();
       return negate_ ? !found : found;
     }
 
@@ -803,6 +841,7 @@ namespace mu2e {
     if(cuttype == "union") return make_unique<Union>(pset, lim);
     if(cuttype == "intersection") return make_unique<Intersection>(pset, lim);
     if(cuttype == "plane") return make_unique<Plane>(pset, lim);
+    if(cuttype == "outsideOctagon") return make_unique<OutsideOctagon>(pset, lim);
     if(cuttype == "observerPlane") return make_unique<ObserverPlane>(pset, lim);
 
     if(cuttype == "inVolume") return make_unique<VolumeCut>(pset, false, lim);
