@@ -19,6 +19,9 @@
 #include "Geant4/G4Track.hh"
 #include "Geant4/G4Step.hh"
 #include "Geant4/G4VProcess.hh"
+#include "Geant4/G4LogicalVolume.hh"
+#include "Geant4/G4Region.hh"
+#include "Geant4/G4RegionStore.hh"
 
 #include "Offline/Mu2eG4/inc/IMu2eG4Cut.hh"
 #include "Offline/Mu2eG4/inc/Mu2eG4ResourceLimits.hh"
@@ -445,29 +448,39 @@ namespace mu2e {
       virtual bool steppingActionCut(const G4Step  *step);
       virtual bool stackingActionCut(const G4Track *trk);
 
-      explicit VolumeCut(const fhicl::ParameterSet& pset, bool negate, const Mu2eG4ResourceLimits& lim);
+      // byRegion: the names are G4Regions, which hold their volumes' daughters too
+      explicit VolumeCut(const fhicl::ParameterSet& pset, bool negate, const Mu2eG4ResourceLimits& lim,
+                         bool byRegion = false);
       virtual void finishConstruction(const CLHEP::Hep3Vector& mu2eOriginInWorld) override;
     private:
       std::vector<std::string> volnames_;
       bool negate_;
+      bool byRegion_;
 
-      // cached pointers to physical volumes on the list
-      typedef std::set<const G4VPhysicalVolume*> KillerVolumesCache;
+      // cached pointers to the physical volumes (or G4Regions) on the list
+      typedef std::set<const void*> KillerVolumesCache;
       KillerVolumesCache killerVolumes_;
 
       bool cut_impl(const G4Track* trk);
     };
 
-    VolumeCut::VolumeCut(const fhicl::ParameterSet& pset, bool negate, const Mu2eG4ResourceLimits& lim)
+    VolumeCut::VolumeCut(const fhicl::ParameterSet& pset, bool negate, const Mu2eG4ResourceLimits& lim, bool byRegion)
       : IOHelper(pset, lim)
       , volnames_(pset.get<std::vector<std::string> >("pars"))
       , negate_(negate)
+      , byRegion_(byRegion)
     {}
 
     void VolumeCut::finishConstruction(const CLHEP::Hep3Vector& mu2eOriginInWorld) {
       IOHelper::finishConstruction(mu2eOriginInWorld);
       for(const auto& vol: volnames_) {
-        killerVolumes_.insert(getPhysicalVolumeOrThrow(vol));
+        if(byRegion_) {
+          const G4Region* r = G4RegionStore::GetInstance()->GetRegion(vol, false);
+          if(r == nullptr) { throw cet::exception("CONFIG") << "Mu2eG4Cuts: no G4Region named " << vol << "\n"; }
+          killerVolumes_.insert(r);
+        } else {
+          killerVolumes_.insert(getPhysicalVolumeOrThrow(vol));
+        }
       }
     }
 
@@ -477,7 +490,8 @@ namespace mu2e {
       // Volume is not defined when we are called from the stacking action.
       // This protection is important for the negated case.
       if(vol) {
-        KillerVolumesCache::const_iterator p = killerVolumes_.find(vol);
+        const void* key = byRegion_ ? static_cast<const void*>(vol->GetLogicalVolume()->GetRegion()) : vol;
+        KillerVolumesCache::const_iterator p = killerVolumes_.find(key);
         result = ( p != killerVolumes_.end() );
         if(negate_) result = !result;
       }
@@ -700,6 +714,53 @@ namespace mu2e {
     }
 
     //================================================================
+    // True for a track made by one of the named Geant4 processes (creatorProcess), or by none of them
+    // (notCreatorProcess). A primary has no creator process and matches no name. The names are Geant4's
+    // (G4VProcess::GetProcessName, e.g. eIoni, eBrem, conv, compt, phot, annihil, muIoni).
+    class CreatorProcessCut: virtual public IMu2eG4Cut,
+                             public IOHelper
+    {
+    public:
+      virtual bool steppingActionCut(const G4Step  *step);
+      virtual bool stackingActionCut(const G4Track *trk);
+
+      explicit CreatorProcessCut(const fhicl::ParameterSet& pset, bool negate, const Mu2eG4ResourceLimits& lim);
+    private:
+      std::vector<std::string> names_;
+      bool negate_;
+      bool cut_impl(const G4Track* trk);
+    };
+
+    CreatorProcessCut::CreatorProcessCut(const fhicl::ParameterSet& pset, bool negate, const Mu2eG4ResourceLimits& lim)
+      : IOHelper(pset, lim)
+      , names_(pset.get<std::vector<std::string> >("pars"))
+      , negate_(negate)
+    {
+      if(names_.empty()) {
+        throw cet::exception("CONFIG") << "Mu2eG4Cuts: creatorProcess needs at least one process name\n";
+      }
+    }
+
+    bool CreatorProcessCut::cut_impl(const G4Track* trk) {
+      const G4VProcess* proc = trk->GetCreatorProcess();
+      const bool found = proc != nullptr &&
+        std::find(names_.begin(), names_.end(), proc->GetProcessName()) != names_.end();
+      return negate_ ? !found : found;
+    }
+
+    bool CreatorProcessCut::steppingActionCut(const G4Step *step) {
+      const bool result = cut_impl(step->GetTrack());
+      if(result && steppingOutput_) {
+        addHit(step);
+      }
+      return result;
+    }
+
+    bool CreatorProcessCut::stackingActionCut(const G4Track *trk) {
+      return cut_impl(trk);
+    }
+
+    //================================================================
     class Constant: virtual public IMu2eG4Cut,
                     public IOHelper
     {
@@ -749,6 +810,8 @@ namespace mu2e {
 
     if(cuttype == "inVolume") return make_unique<VolumeCut>(pset, false, lim);
     if(cuttype == "notInVolume") return make_unique<VolumeCut>(pset, true, lim);
+    if(cuttype == "inRegion") return make_unique<VolumeCut>(pset, false, lim, true);
+    if(cuttype == "notInRegion") return make_unique<VolumeCut>(pset, true, lim, true);
 
     if(cuttype == "pdgId") return make_unique<ParticleIdCut>(pset, false, lim);
     if(cuttype == "notPdgId") return make_unique<ParticleIdCut>(pset, true, lim);
@@ -759,6 +822,9 @@ namespace mu2e {
     if(cuttype == "kineticEnergy") return make_unique<KineticEnergy>(pset, lim);
     if(cuttype == "globalTime") return make_unique<GlobalTime>(pset, lim);
     if(cuttype == "primary") return make_unique<PrimaryOnly>(pset, lim);
+
+    if(cuttype == "creatorProcess") return make_unique<CreatorProcessCut>(pset, false, lim);
+    if(cuttype == "notCreatorProcess") return make_unique<CreatorProcessCut>(pset, true, lim);
 
     if(cuttype == "constant") return make_unique<Constant>(pset, lim);
 
