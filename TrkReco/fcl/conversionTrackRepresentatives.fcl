@@ -1,0 +1,24 @@
+# Resolve alternate downstream electron fits separately for the two charge hypotheses.
+physics.producers.ConversionFitGroups : {
+  module_type : TrackMatching
+  TrackCollections : [ KKDe, KKUe, KKDmu, KKUmu, FitUnmerged, FitJoint ]
+  overlapThreshold : 0.5
+  useIndices : true
+}
+physics.producers.MergedDeMinus : {
+  module_type : SelectTrackRepresentatives
+  groups : ConversionFitGroups
+  tracks : @local::physics.producers.ConversionFitGroups.TrackCollections
+  pdgId : 11
+  minActiveHits : 12
+  minActiveFraction : 0.8
+  minFitConsistency : 0.001
+  minMomentum : 75.0
+  maxMomentumError : 0.5
+  maxTimeError : 0.9
+}
+physics.producers.MergedDePlus : {
+  @table::physics.producers.MergedDeMinus
+  pdgId : -11
+  minMomentum : 70.0
+}

@@ -48,6 +48,17 @@ cet_build_plugin(SimpleKalSeedSelector art::tool
       Offline::Mu2eKinKal
 )
 
+cet_build_plugin(SelectTrackRepresentatives art::module
+    REG_SOURCE src/SelectTrackRepresentatives_module.cc
+    LIBRARIES REG
+      Offline::RecoDataProducts
+      KinKal::General
+      KinKal::Trajectory
+      art::Framework_Core
+      art::Framework_Principal
+      fhiclcpp::types
+)
+
 cet_build_plugin(TrackMatching art::module
     REG_SOURCE src/TrackMatching_module.cc
     LIBRARIES REG

@@ -36,6 +36,13 @@ cet_make_library(
       ROOT::TMVA
 )
 
+cet_build_plugin(DriftAmbiguityLoopHelixFit art::module
+    REG_SOURCE src/DriftAmbiguityLoopHelixFit_module.cc
+    LIBRARIES REG
+      Offline::Mu2eKinKal
+      Offline::TrkReco
+)
+
 cet_build_plugin(CentralHelixFit art::module
     REG_SOURCE src/CentralHelixFit_module.cc
     LIBRARIES REG
