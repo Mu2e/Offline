@@ -28,6 +28,9 @@
 // still point to the right collections. Ptr into the SimParticles and GenParticles get the output event as their
 // getter. Detector steps (StrawGas, CaloShower, Crv, Surface, virtual-detector StepPointMC) and MC trajectories
 // are filtered; all other products are copied, and any other input branch stops the job.
+// The SimParticles are copied whole into each of the k+1 events, also those of the families written to the other
+// events: pruning them would leave dangling Ptr (daughter lists, PrimaryParticle). Digitization keeps only the
+// SimParticles its steps point to, so this matters only for truth-level work on this job's output.
 
 #include <algorithm>
 #include <cmath>
@@ -106,9 +109,10 @@ namespace mu2e {
       void setName(std::string const& process) {
         name = art::canonicalProductName(art::TypeID(typeid(T)).friendlyClassName(), label, instance, process);
       }
+      // ROOT allocates the wrapper it reads into, and leaves it to us (TTree::SetBranchAddress)
       void attach(TTree* tree) {
         branch = tree->GetBranch(name.c_str());
-        wrapper = nullptr;
+        release();
         if (branch == nullptr) {
           throw cet::exception("FamilySplitSource") << "no branch " << name << " in tree " << tree->GetName() << "\n";
         }
@@ -129,6 +133,11 @@ namespace mu2e {
         return *p;
       }
       T const& product() const { return *wrapper->product(); }              // of the entry read last
+      // after the tree's branch addresses are reset
+      void release() {
+        delete wrapper;
+        wrapper = nullptr;
+      }
       void reconstitute(art::ProductRegistryHelper& rh) const { rh.reconstitutes<T, BT>(label, instance); }
       template <typename P>
       void put(std::unique_ptr<T> p, P& principal) const {
@@ -391,6 +400,7 @@ namespace mu2e {
     std::set<std::string> knownSubRun{"SubRunAuxiliary"};
     forEach(subRunBranches(), [&](auto const& b) { knownSubRun.insert(b.name); });
     requireKnownBranches(subRuns, knownSubRun);
+    delete eventAux_;   // ours, as the wrappers (Branch::attach)
     eventAux_ = nullptr;
     eventAuxBranch_ = events_->GetBranch("EventAuxiliary");
     eventAuxBranch_->SetAddress(&eventAux_);
@@ -409,6 +419,8 @@ namespace mu2e {
       subRunProducts_.emplace(srAux->id(), sp);
     }
     subRuns->ResetBranchAddresses();
+    forEach(subRunBranches(), [](auto& b) { b.release(); });
+    delete srAux;
     if (subRunProducts_.count(lastSubRun_) != 0) {
       throw cet::exception("FamilySplitSource") << filename << ": " << lastSubRun_
                                                 << " continues from the previous file; not handled\n";
@@ -423,6 +435,9 @@ namespace mu2e {
 
   void FamilySplitSourceDetail::closeCurrentFile() {
     if (events_) { events_->ResetBranchAddresses(); }
+    forEach(eventBranches(), [](auto& b) { b.release(); });
+    delete eventAux_;
+    eventAux_ = nullptr;
     events_ = nullptr;
     file_.reset();
     lastRun_ = 0;   // art drops its run at a file boundary, so the next event needs a new one, also for the same run

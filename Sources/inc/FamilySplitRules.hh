@@ -72,7 +72,7 @@ namespace mu2e {
     unsigned long nMultiMuon() const { return nMultiMuon_; }
     unsigned long nLateForced() const { return nLateForced_; }
 
-    // the muon-decay rule (forcedDecayStream): false if the event is dropped
+    // the muon-decay rule of the stream (setStream): false if the event is dropped
     bool keepByDecay(SimParticleCollection const& sims) {
       if (window_ <= 0.) { return true; }
       unsigned nMu = 0;

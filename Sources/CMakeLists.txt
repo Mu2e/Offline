@@ -26,6 +26,13 @@ cet_build_plugin(FamilySplitSource art::source
       ROOT::RIO
       ROOT::Tree
 )
+cet_make_exec(NAME FamilySplitRulesTest
+    SOURCE src/FamilySplitRulesTest_main.cc
+    LIBRARIES
+      Offline::DataProducts
+      Offline::MCDataProducts
+      fhiclcpp::types
+)
 cet_build_plugin(FromCorsikaBinary art::source
     REG_SOURCE src/FromCorsikaBinary_source.cc
     LIBRARIES REG
