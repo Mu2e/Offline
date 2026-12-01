@@ -1,6 +1,6 @@
 // FamilySplitRules: which particles of a cosmic stage-2 event made with Geant4 secondary splitting are forced
-// (split) and with which factor, and which events the muon-decay rule keeps. Shared by FamilySplitSource, which
-// writes one event per forced family, and FamilySplitCounter, which counts the same families in the stage-2 job.
+// (split) and with which factor, and which events the muon-decay rule keeps. Used by FamilySplitSource, which
+// writes one event per forced family.
 //
 // A forced particle is one of N alternatives Geant4 made, each with 1/N of its parent's weight: a secondary of a
 // copied interaction (Mu2eG4 physics.processCopies) or a copied stage-1 e+-/gamma primary (StepPointMCCopier,
@@ -9,10 +9,11 @@
 // The family's weight is the forced particle's own weight.
 //
 // Muon decays in flight (muonDecayWindow = T > 0, proper time in ns) can come from a second stage-2 stream in which
-// Mu2eG4 physics.muonMaxPreAssignedDecayProperTime = T makes every stage-2 muon decay within T. Only stage-2
-// primary muons that decay in flight count (end momentum > 0):
-//   main stream   (forcedDecayStream: false): events whose primary muon decays in flight before T are dropped;
-//   forced stream (forcedDecayStream: true):  only those events are kept, every weight times 1 - exp(-T / 2196.98 ns).
+// Mu2eG4 physics.muonMaxPreAssignedDecayProperTime = T makes every stage-2 muon decay within T. The stream of an
+// input file is that stage-2 setting (setStream). Only stage-2 primary muons that decay in flight count (end
+// momentum > 0):
+//   main stream   (not set):  events whose primary muon decays in flight before T are dropped;
+//   forced stream (set to T): only those events are kept, every weight times 1 - exp(-T / 2196.98 ns).
 // Each stream normalized to its own livetime, the two add up to the unbiased sample: exact for one primary muon per
 // event, approximate (and counted) for several. Approximate also for muons made in the event: the forced stream
 // forces their decays too, without a weight for it (rare: they must decay in flight to matter).
@@ -30,7 +31,6 @@
 #include "fhiclcpp/types/Atom.h"
 
 #include "Offline/DataProducts/inc/PDGCode.hh"
-#include "Offline/MCDataProducts/inc/FamilySplitSummary.hh"
 #include "Offline/MCDataProducts/inc/ProcessCode.hh"
 #include "Offline/MCDataProducts/inc/SimParticle.hh"
 
@@ -40,35 +40,35 @@ namespace mu2e {
   public:
     struct Config {
       fhicl::Atom<double> muonDecayWindow{fhicl::Name("muonDecayWindow"),
-          fhicl::Comment("[ns] proper time; 0: muon decays not treated. Otherwise see forcedDecayStream"), 0.};
-      fhicl::Atom<bool> forcedDecayStream{fhicl::Name("forcedDecayStream"),
-          fhicl::Comment("false: drop events whose stage-2 primary muon decays in flight before muonDecayWindow.\n"
-                         "true: the input was made with muonMaxPreAssignedDecayProperTime = muonDecayWindow; keep only\n"
-                         "those events, weight times 1 - exp(-muonDecayWindow / 2196.98 ns)"), false};
+          fhicl::Comment("[ns] proper time; 0: muon decays not treated. Main-stream input: drop events whose stage-2\n"
+                         "primary muon decays in flight before it. Forced-stream input (made with\n"
+                         "muonMaxPreAssignedDecayProperTime, which must equal it): keep only those events, weight times\n"
+                         "1 - exp(-muonDecayWindow / 2196.98 ns)"), 0.};
     };
 
     struct Forced { size_t key; double weight; };    // weight: the forced particle's track weight
 
-    explicit FamilySplitRules(Config const& conf)
-      : window_(conf.muonDecayWindow())
-      , forcedStream_(conf.forcedDecayStream()) {
-      if (window_ < 0. || (forcedStream_ && window_ == 0.)) {
-        throw cet::exception("CONFIG") << "FamilySplitRules: need muonDecayWindow >= 0, and > 0 with forcedDecayStream\n";
+    explicit FamilySplitRules(Config const& conf) : window_(conf.muonDecayWindow()) {
+      if (window_ < 0.) { throw cet::exception("CONFIG") << "FamilySplitRules: muonDecayWindow < 0\n"; }
+    }
+
+    // the stream of an input file from its stage-2 Mu2eG4 muonMaxPreAssignedDecayProperTime (0: not set); all files
+    // of a job must be of one stream, each normalized to its own livetime
+    void setStream(double stage2Window, std::string const& where) {
+      const bool forced = stage2Window > 0.;
+      if (forced && std::abs(stage2Window - window_) > 1.e-9 * stage2Window) {
+        throw cet::exception("FamilySplitRules") << where << ": stage 2 forced muon decays within " << stage2Window
+                                                 << " ns, but muonDecayWindow is " << window_ << "\n";
       }
-      if (forcedStream_) { baseWeight_ = -std::expm1(-window_ / 2196.98); }   // the muon lifetime in Geant4, ns
+      if (streamSet_ && forced != forcedStream_) {
+        throw cet::exception("FamilySplitRules") << where << ": the main and forced muon-decay streams in one job\n";
+      }
+      streamSet_ = true;
+      forcedStream_ = forced;
+      baseWeight_ = forced ? -std::expm1(-window_ / 2196.98) : 1.;   // the muon lifetime in Geant4, ns
     }
 
     double baseWeight() const { return baseWeight_; }
-    // an empty summary that records this rule (FamilySplitCounter)
-    FamilySplitSummary emptySummary() const { return FamilySplitSummary(window_, forcedStream_); }
-    // throws unless `s` was counted with this rule: a source of the other stream would drop the file's events
-    void checkRule(FamilySplitSummary const& s, std::string const& where) const {
-      if (s.forcedDecayStream() != forcedStream_ || std::abs(s.muonDecayWindow() - window_) > 1.e-9 * window_) {
-        throw cet::exception("FamilySplitRules")
-          << where << ": stage-2 counts made with muonDecayWindow " << s.muonDecayWindow() << " forcedDecayStream "
-          << s.forcedDecayStream() << ", this job has " << window_ << " " << forcedStream_ << "\n";
-      }
-    }
     unsigned long nMultiMuon() const { return nMultiMuon_; }
     unsigned long nLateForced() const { return nLateForced_; }
 
@@ -94,17 +94,6 @@ namespace mu2e {
         if (!keep && first < std::numeric_limits<double>::max()) { ++nLateForced_; }
       }
       return keep;
-    }
-
-    // adds one event to `counts`: one event, kept or not by the muon-decay rule, and if kept the weight of each of
-    // its forced families. Returns whether the event is kept.
-    bool count(SimParticleCollection const& sims, art::ProductID const& simsPID, FamilySplitSummary& counts) {
-      const bool kept = keepByDecay(sims);
-      counts.aggregate({1, kept ? 1UL : 0UL, 0.});
-      if (!kept) { return false; }
-      findForced(sims, simsPID, scratch_);
-      for (auto const& x : scratch_) { counts.aggregate({0, 0, x.weight}); }
-      return true;
     }
 
     // the forced particles of an event; simsPID is the ProductID of `sims`
@@ -162,9 +151,8 @@ namespace mu2e {
     }
 
     double window_ = 0., baseWeight_ = 1.;
-    bool forcedStream_ = false;
+    bool forcedStream_ = false, streamSet_ = false;
     unsigned long nMultiMuon_ = 0, nLateForced_ = 0;
-    std::vector<Forced> scratch_;                               // count()'s forced particles
   };
 
 } // namespace mu2e

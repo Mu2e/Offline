@@ -5,18 +5,23 @@
 // Output event number = input event number * stride + j. Configuration: Production/JobConfig/cosmic/S2FamilySplitMain.fcl.
 // One family per event lets downstream stages count events, and keeps two split alternatives of one interaction
 // out of one event. Which particles are forced, and the muon-decay rule: FamilySplitRules.hh.
-// Two approximations, both exact for single-particle rates: the stripped-event weight is a file average (below),
-// and two forced particles never share an event, also when they came together (the e+ and e- of one pair-production
-// draw, two copied stage-1 particles of one event), so effects of one on the reconstruction of the other are lost.
+// One approximation, exact for single-particle rates: two forced particles never share an event, also when they
+// came together (the e+ and e- of one pair-production draw, two copied stage-1 particles of one event, a copied
+// interaction inside another family), so effects of one on the reconstruction of the other are lost.
 //
 // Every output event carries an EventWeight (label `weightLabel`), times the base weight of the muon-decay rule:
 //   family event:   the weight of its forced particle (1/N);
-//   stripped event: 1 - S/E, S the sum of the forced families' weights and E the events kept, both from the
-//                   FamilySplitSummary of the stage-2 FamilySplitCounter (`countsLabel`), summed over the file's
-//                   SubRuns. The counter runs before the stage-2 event selection, so stage 2 may write only the
-//                   events a later selection needs; the file's own events can only give less (checked).
-// The weights add up to the events kept, so the dataset keeps the livetime of its input (CosmicLivetime is copied
-// unchanged; every SubRun is written, also those left without events).
+//   stripped event: 1 - (sum of the weights of this input event's forced families).
+// Everything outside the families (the muon, particles not copied) is in all k+1 events, so its weights add up to
+// exactly 1 in every input event. The stripped weight is negative when an event's families add up to more than 1
+// (several copied interactions, or the e+ and e- of copied pair production); such events must be kept and summed
+// like any other. Each input event's weights add up to 1, so the dataset keeps the livetime of its input: normalize
+// with the SubRun CosmicLivetime (copied unchanged; every SubRun is written, also those left without events) and the
+// EventWeight. Event counts, the SubRun GenEventCount and StageNormalization, and the event-level CosmicLivetime
+// (copied into each of the k+1 events) count input events.
+//
+// The muon-decay stream of each input file is read from the stage-2 g4run configuration stored in it
+// (physics.muonMaxPreAssignedDecayProperTime, FamilySplitRules.hh).
 //
 // Products are re-created with their stage-2 names, so the job's process_name must be the stage-2 one
 // (`inputProcessName`): art derives a ProductID from the product name, so the art::Ptr in the copied products
@@ -65,13 +70,16 @@
 #include "fhiclcpp/types/Atom.h"
 #include "fhiclcpp/types/TableFragment.h"
 #include "art/Framework/Core/FileBlock.h"
+#include "art_root_io/RootDB/SQLite3Wrapper.h"
+#include "fhiclcpp/ParameterSet.h"
+#include "fhiclcpp/ParameterSetRegistry.h"
+#include "sqlite3.h"
 
 #include "Offline/DataProducts/inc/StageNormalization.hh"
 #include "Offline/MCDataProducts/inc/CaloShowerStep.hh"
 #include "Offline/MCDataProducts/inc/CosmicLivetime.hh"
 #include "Offline/MCDataProducts/inc/CrvStep.hh"
 #include "Offline/MCDataProducts/inc/EventWeight.hh"
-#include "Offline/MCDataProducts/inc/FamilySplitSummary.hh"
 #include "Offline/MCDataProducts/inc/GenEventCount.hh"
 #include "Offline/MCDataProducts/inc/GenParticle.hh"
 #include "Offline/MCDataProducts/inc/MCTrajectory.hh"
@@ -171,8 +179,6 @@ namespace mu2e {
       fhicl::Atom<std::string> weightLabel{fhicl::Name("weightLabel"), "FamilySplit"};
       fhicl::Atom<std::string> inputProcessName{fhicl::Name("inputProcessName"),
           fhicl::Comment("process name of the stage-2 products; must equal this job's process_name"), "CosmicS2"};
-      fhicl::Atom<std::string> countsLabel{fhicl::Name("countsLabel"),
-          fhicl::Comment("module label of the stage-2 FamilySplitCounter (its FamilySplitSummary, in every SubRun)")};
     };
     using Parameters = fhicl::TableFragment<Config>;   // art::Source adds fileNames, maxEvents, maxSubRuns
 
@@ -219,36 +225,34 @@ namespace mu2e {
     Branch<StageNormalization, art::InSubRun> srNorm_{"s2Counter", ""};
     // every SubRuns product passed on
     auto subRunBranches() { return std::tie(srLive_, srCount_, srNorm_); }
-    Branch<FamilySplitSummary, art::InSubRun> srSummary_{"", ""};   // stage-2 counts: read, not passed on
     std::string triggerResultsName_;
     struct SubRunProducts {
       art::Timestamp begin;
       CosmicLivetime livetime;
       std::optional<GenEventCount> count;          // not present in every SubRun
       std::optional<StageNormalization> norm;
-      FamilySplitSummary summary;
       bool written = false;
     };
     std::map<art::SubRunID, SubRunProducts> subRunProducts_;
 
     // state
     Long64_t nEntries_ = 0, entry_ = -1;
-    std::vector<char> keep_;                                  // per input entry, after the muon-decay rule
     std::vector<Forced> forced_;                              // the forced particles of the current input event
     std::unordered_map<size_t, long> family_;                 // particle key -> forced key or -1
     size_t j_ = 1;                                            // next output index of the current input event
-    double stripWeight_ = 1.;
+    double stripWeight_ = 1.;                                 // of the current input event
     art::RunNumber_t lastRun_ = 0;
     art::SubRunID lastSubRun_;
     bool checkedProcess_ = false;
 
     // totals
-    unsigned long nIn_ = 0, nOut_ = 0, nFamilies_ = 0;
+    unsigned long nIn_ = 0, nOut_ = 0, nFamilies_ = 0, nNegative_ = 0;
 
     void writeSubRun(art::SubRunID const& id, art::Timestamp const& ts,
                      art::RunPrincipal*& outR, art::SubRunPrincipal*& outSR);
     long familyOf(art::Ptr<SimParticle> const& ptr, SimParticleCollection const& sims);
     void checkBranches();
+    double stage2DecayWindow(std::string const& filename);
   };
 
   FamilySplitSourceDetail::FamilySplitSourceDetail(Parameters const& conf, art::ProductRegistryHelper& rh,
@@ -258,8 +262,6 @@ namespace mu2e {
     , stride_(conf().stride())
     , weightLabel_(conf().weightLabel())
     , process_(conf().inputProcessName()) {
-    srSummary_ = Branch<FamilySplitSummary, art::InSubRun>(conf().countsLabel(), "");
-    srSummary_.setName(process_);
     forEach(eventBranches(), [&](auto& b) { b.setName(process_); });
     forEach(subRunBranches(), [&](auto& b) { b.setName(process_); });
     simsPID_ = art::ProductID{sims_.name};
@@ -273,7 +275,8 @@ namespace mu2e {
 
   FamilySplitSourceDetail::~FamilySplitSourceDetail() {
     std::cout << "FamilySplitSource: input events " << nIn_ << " output events " << nOut_
-              << " family events " << nFamilies_ << "; events with several primary muons (approximate) "
+              << " family events " << nFamilies_ << " negative stripped weights " << nNegative_
+              << "; events with several primary muons (approximate) "
               << rules_.nMultiMuon() << ", primary muon decays later than the window " << rules_.nLateForced()
               << std::endl;
   }
@@ -331,6 +334,30 @@ namespace mu2e {
     requireKnownBranches(events_, known);
   }
 
+  // The g4run physics.muonMaxPreAssignedDecayProperTime (0 if not set) of the stage-2 process, from the
+  // configurations art stores in the file: it decides the file's muon-decay stream.
+  double FamilySplitSourceDetail::stage2DecayWindow(std::string const& filename) {
+    art::SQLite3Wrapper db(file_.get(), "RootFileDB", SQLITE_OPEN_READONLY);
+    fhicl::ParameterSetRegistry::importFrom(db);   // nested tables are stored by ID, as RootInput reads them
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db, "SELECT PSetBlob FROM ParameterSets", -1, &stmt, nullptr) != SQLITE_OK) {
+      throw cet::exception("FamilySplitSource") << filename << ": cannot read its stored configurations\n";
+    }
+    std::set<double> windows;
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+      auto const pset = fhicl::ParameterSet::make(reinterpret_cast<char const*>(sqlite3_column_text(stmt, 0)));
+      if (pset.get<std::string>("process_name", "") != process_) { continue; }
+      auto const g4 = pset.get<fhicl::ParameterSet>("physics.producers.g4run");   // throws if there is none
+      windows.insert(g4.get<double>("physics.muonMaxPreAssignedDecayProperTime", 0.));
+    }
+    sqlite3_finalize(stmt);
+    if (windows.size() != 1) {
+      throw cet::exception("FamilySplitSource") << filename << ": " << windows.size() << " stage-2 (" << process_
+                                                << ") configurations with a g4run, need one\n";
+    }
+    return *windows.begin();
+  }
+
   void FamilySplitSourceDetail::readFile(std::string const& filename, art::FileBlock*& fb) {
     file_.reset(TFile::Open(filename.c_str()));
     if (!file_ || file_->IsZombie()) {
@@ -359,8 +386,9 @@ namespace mu2e {
       throw cet::exception("FamilySplitSource") << filename << ": its SimParticles have no weight (written before "
                                                 << "SimParticle::weight), so the split particles cannot be found\n";
     }
+    rules_.setStream(stage2DecayWindow(filename), filename);
     requireKnownBranches(runs, {"RunAuxiliary"});
-    std::set<std::string> knownSubRun{"SubRunAuxiliary", srSummary_.name};
+    std::set<std::string> knownSubRun{"SubRunAuxiliary"};
     forEach(subRunBranches(), [&](auto const& b) { knownSubRun.insert(b.name); });
     requireKnownBranches(subRuns, knownSubRun);
     eventAux_ = nullptr;
@@ -368,18 +396,16 @@ namespace mu2e {
     eventAuxBranch_->SetAddress(&eventAux_);
     forEach(eventBranches(), [&](auto& b) { b.attach(events_); });
 
-    // subrun products, and the stage-2 counts (FamilySplitSummary: read, not passed on)
+    // subrun products
     subRunProducts_.clear();
     art::SubRunAuxiliary* srAux = nullptr;
     subRuns->GetBranch("SubRunAuxiliary")->SetAddress(&srAux);
     forEach(subRunBranches(), [&](auto& b) { b.attach(subRuns); });
-    srSummary_.attach(subRuns);
     for (Long64_t i = 0; i < subRuns->GetEntries(); ++i) {
       subRuns->GetBranch("SubRunAuxiliary")->GetEntry(i);
-      SubRunProducts sp{srAux->beginTime(), srLive_.read(i), std::nullopt, std::nullopt, srSummary_.read(i)};
+      SubRunProducts sp{srAux->beginTime(), srLive_.read(i), std::nullopt, std::nullopt};
       if (auto const* c = srCount_.readIfPresent(i)) { sp.count = *c; }
       if (auto const* n = srNorm_.readIfPresent(i)) { sp.norm = *n; }
-      rules_.checkRule(sp.summary, filename);
       subRunProducts_.emplace(srAux->id(), sp);
     }
     subRuns->ResetBranchAddresses();
@@ -388,29 +414,7 @@ namespace mu2e {
                                                 << " continues from the previous file; not handled\n";
     }
 
-    // first pass over the SimParticles: the muon-decay rule, and the file's own counts, which can only be less
-    // than the stage-2 counts (taken before the stage-2 event selection)
     nEntries_ = events_->GetEntries();
-    keep_.assign(nEntries_, 0);
-    FamilySplitSummary file, s2;
-    for (Long64_t i = 0; i < nEntries_; ++i) {
-      keep_[i] = rules_.count(sims_.read(i), simsPID_, file);
-    }
-    for (auto const& [id, sp] : subRunProducts_) { s2.aggregate(sp.summary); }
-    const double tol = 1.e-9 * std::max(1., s2.sumWeights());
-    if (file.nEvents() > s2.nEvents() || file.nKept() > s2.nKept() || file.sumWeights() > s2.sumWeights() + tol) {
-      throw cet::exception("FamilySplitSource") << filename << ": the file has more than its stage-2 counts "
-                                                << srSummary_.name << ": events " << file.nEvents() << " > "
-                                                << s2.nEvents() << " or kept " << file.nKept() << " > " << s2.nKept()
-                                                << " or family weights " << file.sumWeights() << " > "
-                                                << s2.sumWeights() << "\n";
-    }
-    stripWeight_ = s2.nKept() > 0 ? 1. - s2.sumWeights() / static_cast<double>(s2.nKept()) : 1.;
-    std::cout << "FamilySplitSource: " << filename << ": stage-2 counts (" << srSummary_.name << ") "
-              << s2.nEvents() << " events, " << s2.nKept() << " kept, sum of family weights " << s2.sumWeights()
-              << ", stripped-event weight " << stripWeight_ << ", base weight " << rules_.baseWeight() << "; file "
-              << file.nEvents() << " events, " << file.nKept() << " kept, sum of family weights "
-              << file.sumWeights() << std::endl;
     entry_ = -1;
     j_ = 1;
     forced_.clear();
@@ -428,7 +432,8 @@ namespace mu2e {
                                          art::RunPrincipal*& outR, art::SubRunPrincipal*& outSR,
                                          art::EventPrincipal*& outE) {
     if (j_ > forced_.size()) {
-      do { ++entry_; } while (entry_ < nEntries_ && !keep_[entry_]);
+      // the next input event that the muon-decay rule keeps
+      do { ++entry_; } while (entry_ < nEntries_ && !rules_.keepByDecay(sims_.read(entry_)));
       if (entry_ >= nEntries_) {
         // subruns left without events are written alone, so that their livetime is kept
         for (auto const& [id, sp] : subRunProducts_) {
@@ -449,6 +454,10 @@ namespace mu2e {
         throw cet::exception("FamilySplitSource") << forced_.size() << " families in one event, stride "
                                                   << stride_ << " too small\n";
       }
+      // this event's own stripped weight: everything outside the families then adds up to exactly 1
+      stripWeight_ = 1.;
+      for (auto const& x : forced_) { stripWeight_ -= x.weight; }
+      if (stripWeight_ < 0.) { ++nNegative_; }
       family_.clear();
       for (auto const& x : forced_) { family_[x.key] = static_cast<long>(x.key); }   // a family's own root
       j_ = 0;
