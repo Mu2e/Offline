@@ -528,8 +528,13 @@ namespace mu2e {
       }
       tvar/=weight;
 
+      // floor on the time variance, so a cluster whose hits happen to have (nearly) the same time does
+      // not get a t0err of 0. t0err here is the RMS of the hit times, so this is a 1 ns floor on the RMS.
+      // (TimeClusterFinder::clusterMean uses the same 1 ns^2 constant, but on twice the variance and
+      // before dividing by the number of hits, because its t0err is the error on the mean.)
+      constexpr float minTimeVariance = 1.0f; // ns^2
       tc._t0._t0    = tacc;
-      tc._t0._t0err = sqrtf(tvar);
+      tc._t0._t0err = sqrtf(std::max(tvar,minTimeVariance));
       tc._pos       = XYZVectorF(xacc, yacc, zacc);
   }
 
