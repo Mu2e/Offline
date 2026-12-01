@@ -35,12 +35,12 @@
 #include <vector>
 
 namespace art {
-class CaloHitsFromDataDTCEvents;
+class CaloHitsFromDTCEvents;
 }
 
 // ======================================================================
 
-class art::CaloHitsFromDataDTCEvents : public EDProducer {
+class art::CaloHitsFromDTCEvents : public EDProducer {
 
   struct CrystalInfo {
     CrystalInfo(int crID, int a, float& b, float& c) :
@@ -78,8 +78,8 @@ public:
   };
 
   // --- C'tor/d'tor:
-  explicit CaloHitsFromDataDTCEvents(const art::EDProducer::Table<Config>& config);
-  virtual ~CaloHitsFromDataDTCEvents() {}
+  explicit CaloHitsFromDTCEvents(const art::EDProducer::Table<Config>& config);
+  virtual ~CaloHitsFromDTCEvents() {}
 
   // --- Production:
   virtual void produce(Event&);
@@ -123,7 +123,7 @@ private:
 
 // ======================================================================
 
-void art::CaloHitsFromDataDTCEvents::addPulse(
+void art::CaloHitsFromDTCEvents::addPulse(
     uint16_t& crystalID, float& time, float& eDep,
     std::unique_ptr<mu2e::CaloHitCollection> const& hits_calo,
     std::unique_ptr<mu2e::CaloHitCollection> const& hits_caphri) {
@@ -165,7 +165,7 @@ void art::CaloHitsFromDataDTCEvents::addPulse(
   }
 }
 
-art::CaloHitsFromDataDTCEvents::CaloHitsFromDataDTCEvents(
+art::CaloHitsFromDTCEvents::CaloHitsFromDTCEvents(
     const art::EDProducer::Table<Config>& config) :
     art::EDProducer{config}, data_type_(config().data_type()),
     diagLevel_(config().diagLevel()),
@@ -173,7 +173,7 @@ art::CaloHitsFromDataDTCEvents::CaloHitsFromDataDTCEvents(
     hitEDepMin_(config().hitEDepMin()), caphriEDepMax_(config().caphriEDepMax()),
     caphriEDepMin_(config().caphriEDepMin()), nPEperMeV_(config().nPEperMeV()),
     noise2_(config().noiseLevelMeV() * config().noiseLevelMeV()),
-    nSigmaNoise_(config().nSigmaNoise()), caloDAQUtil_("CaloHitsFromDataDTCEvents") {
+    nSigmaNoise_(config().nSigmaNoise()), caloDAQUtil_("CaloHitsFromDTCEvents") {
   pulseMap_.reserve(4000);
   produces<mu2e::CaloHitCollection>("calo");
   produces<mu2e::CaloHitCollection>("caphri");
@@ -186,7 +186,7 @@ art::CaloHitsFromDataDTCEvents::CaloHitsFromDataDTCEvents(
 
 // ----------------------------------------------------------------------
 
-void art::CaloHitsFromDataDTCEvents::produce(Event& event) {
+void art::CaloHitsFromDTCEvents::produce(Event& event) {
   pulseMap_.clear();
 
   art::EventNumber_t eventNumber = event.event();
@@ -251,7 +251,7 @@ void art::CaloHitsFromDataDTCEvents::produce(Event& event) {
 
 } // produce()
 
-void art::CaloHitsFromDataDTCEvents::analyze_calorimeter_(
+void art::CaloHitsFromDTCEvents::analyze_calorimeter_(
     mu2e::CalDAQMap const& calodaqconds, mu2e::CalCalib const& calCalib, const mu2e::CalorimeterDataDecoder& cc,
     std::unique_ptr<mu2e::CaloHitCollection> const& calo_hits,
     std::unique_ptr<mu2e::CaloHitCollection> const& caphri_hits,
@@ -269,7 +269,7 @@ void art::CaloHitsFromDataDTCEvents::analyze_calorimeter_(
 
       auto hits = cc.GetCalorimeterHitsForTrigger(iROC);
       if (hits == nullptr) {
-        mf::LogError("CaloHitsFromDataDTCEvents") << "Error retrieving Calorimeter data from block "
+        mf::LogError("CaloHitsFromDTCEvents") << "Error retrieving Calorimeter data from block "
                                                   << iROC << "! Aborting processing of this block!";
         continue;
       }
@@ -297,7 +297,7 @@ void art::CaloHitsFromDataDTCEvents::analyze_calorimeter_(
         total_hits_good++;
 
         if (diagLevel_ > 2) {
-          std::cout << "[CaloHitsFromDataDTCEvents] calo hit " << hitIdx << std::endl;
+          std::cout << "[CaloHitsFromDTCEvents] calo hit " << hitIdx << std::endl;
           caloDAQUtil_.printCaloPulse(thisHitPacket);
         }
 
@@ -311,7 +311,7 @@ void art::CaloHitsFromDataDTCEvents::analyze_calorimeter_(
         //Check that the channel is valid in the offline world
         if (SiPMID >= mu2e::CaloConst::_nChannel){
           if (diagLevel_ > 1) {
-            std::cout << "[CaloHitsFromDataDTCEvents] Invalid channel! DTC: " << dtcID << ", ROC: " << iROC
+            std::cout << "[CaloHitsFromDTCEvents] Invalid channel! DTC: " << dtcID << ", ROC: " << iROC
                       << ", Board " << thisHitPacket.BoardID << " Ch " << thisHitPacket.ChannelID
                       << " offlineID " << SiPMID <<  std::endl;
           }
@@ -347,7 +347,7 @@ void art::CaloHitsFromDataDTCEvents::analyze_calorimeter_(
 
       auto hits = cc.GetCalorimeterHitTestForTrigger(iROC);
       if (hits == nullptr) {
-        mf::LogError("CaloHitsFromDataDTCEvents") << "Error retrieving Calorimeter data from block "
+        mf::LogError("CaloHitsFromDTCEvents") << "Error retrieving Calorimeter data from block "
                                                   << iROC << "! Aborting processing of this block!";
         continue;
       }
@@ -375,7 +375,7 @@ void art::CaloHitsFromDataDTCEvents::analyze_calorimeter_(
         total_hits_good++;
 
         if (diagLevel_ > 2) {
-          std::cout << "[CaloHitsFromDataDTCEvents] calo hit " << hitIdx << std::endl;
+          std::cout << "[CaloHitsFromDTCEvents] calo hit " << hitIdx << std::endl;
           caloDAQUtil_.printCaloPulse(thisHitPacket);
         }
 
@@ -389,7 +389,7 @@ void art::CaloHitsFromDataDTCEvents::analyze_calorimeter_(
         //Check that the channel is valid in the offline world
         if (SiPMID >= mu2e::CaloConst::_nChannel){
           if (diagLevel_ > 1) {
-            std::cout << "[CaloHitsFromDataDTCEvents] Invalid channel! DTC: " << dtcID << ", ROC: " << iROC
+            std::cout << "[CaloHitsFromDTCEvents] Invalid channel! DTC: " << dtcID << ", ROC: " << iROC
                       << ", Board " << thisHitPacket.BoardID << " Ch " << thisHitPacket.ChannelID
                       << " offlineID " << SiPMID <<  std::endl;
           }
@@ -429,10 +429,10 @@ void art::CaloHitsFromDataDTCEvents::analyze_calorimeter_(
   int_info->setNCaloHitsD1(int_info->nCaloHitsD1() + nhits[1]);
 }
 
-void art::CaloHitsFromDataDTCEvents::endJob() {
+void art::CaloHitsFromDTCEvents::endJob() {
 
   if (diagLevel_ > 0) {
-    std::cout << "\n ----- [CaloHitsFromDataDTCEvents] Decoding errors summary ----- " << std::endl;
+    std::cout << "\n ----- [CaloHitsFromDTCEvents] Decoding errors summary ----- " << std::endl;
     std::cout << "Total events: " << total_events << std::endl;
     std::cout << "Total hits: " << total_hits << std::endl;
     std::cout << "Total good hits: " << total_hits_good << std::endl;
@@ -447,6 +447,6 @@ void art::CaloHitsFromDataDTCEvents::endJob() {
 
 // ======================================================================
 
-DEFINE_ART_MODULE(art::CaloHitsFromDataDTCEvents)
+DEFINE_ART_MODULE(art::CaloHitsFromDTCEvents)
 
 // ======================================================================
