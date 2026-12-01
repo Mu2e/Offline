@@ -32,8 +32,6 @@
 // events: pruning them would leave dangling Ptr (daughter lists, PrimaryParticle). Digitization keeps only the
 // SimParticles its steps point to, so this matters only for truth-level work on this job's output.
 
-#include <algorithm>
-#include <cmath>
 #include <iostream>
 #include <limits>
 #include <map>
@@ -48,9 +46,6 @@
 
 #include "TBranch.h"
 #include "TFile.h"
-#include "TList.h"
-#include "TObjArray.h"
-#include "TStreamerInfo.h"
 #include "TTree.h"
 
 #include "art/Framework/Core/InputSourceMacros.h"
@@ -379,22 +374,6 @@ namespace mu2e {
       throw cet::exception("FamilySplitSource") << filename << ": missing Events, SubRuns or Runs tree\n";
     }
     checkBranches();
-    // a file written before SimParticle had a weight reads weight 1 everywhere, so no family would be found
-    bool hasWeight = false;
-    if (TList const* infos = file_->GetStreamerInfoCache()) {
-      for (TObject const* obj : *infos) {
-        auto const* info = dynamic_cast<TStreamerInfo const*>(obj);
-        if (info != nullptr && std::string(info->GetName()) == "mu2e::SimParticle" &&
-            info->GetElements()->FindObject("_weight") != nullptr) {
-          hasWeight = true;
-          break;
-        }
-      }
-    }
-    if (!hasWeight) {
-      throw cet::exception("FamilySplitSource") << filename << ": its SimParticles have no weight (written before "
-                                                << "SimParticle::weight), so the split particles cannot be found\n";
-    }
     rules_.setStream(stage2DecayWindow(filename), filename);
     requireKnownBranches(runs, {"RunAuxiliary"});
     std::set<std::string> knownSubRun{"SubRunAuxiliary"};
