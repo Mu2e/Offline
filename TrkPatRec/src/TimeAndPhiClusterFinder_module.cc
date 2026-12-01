@@ -298,8 +298,12 @@ namespace mu2e {
            if (idx+k/2 == i && timeHist[idx] >= minTimeYbin_) {
                float sumBins = timeHist[idx]+timeHist[idx-1]+timeHist[idx+1];
                float average = float(idx*timeHist[idx]+(idx-1)*timeHist[idx-1]+(idx+1)*timeHist[idx+1])/sumBins;
-               // bin i covers [tmin+i*tbin, tmin+(i+1)*tbin), so its centre is at i+0.5
-               timePeaks.push_back(tmin + (average+0.5f)*tbin_);
+               // bin i covers [tmin+i*tbin, tmin+(i+1)*tbin), so this peak time is the left edge of the
+               // peak bin, half a bin before its centre. That is kept on purpose: the hit window
+               // [peak-maxTimeDT, peak+maxTimeDT] then reaches further before the peak than after it, which
+               // keeps more of the early tail of conversion-electron hit times. Moving the peak to the bin
+               // centre lowered the CE efficiency of the best time cluster on Run 1B MC (Offline PR #2205).
+               timePeaks.push_back(tmin + average*tbin_);
            }
       }
       if (timePeaks.empty()) return;
