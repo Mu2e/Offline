@@ -767,23 +767,10 @@ namespace mu2e {
   //----------------------------------------------------------------
   bool Mu2eProductMixer::sameAsLastVolumeInputs(std::vector<PhysicalVolumeInfoMultiCollection const*> const& in) const
   {
-    if(in.size() != lastVolumeInputs_.size()) {
-      return false;
-    }
-    for(std::size_t i=0; i<in.size(); ++i) {
-      const auto& a = *in[i];
-      const auto& b = lastVolumeInputs_[i];
-      if(a.size() != b.size()) {
-        return false;
-      }
-      for(std::size_t stage=0; stage<a.size(); ++stage) {
-        if(!std::equal(a[stage].begin(), a[stage].end(), b[stage].begin(), b[stage].end(),
-                       [](const auto& x, const auto& y) { return x.first == y.first && x.second == y.second; })) {
-          return false;
-        }
-      }
-    }
-    return true;
+    // input by input, stage by stage, entry by entry (key and PhysicalVolumeInfo)
+    return std::ranges::equal(in, lastVolumeInputs_, [](auto const* a, auto const& b) {
+      return std::ranges::equal(*a, b, [](auto const& sa, auto const& sb) { return std::ranges::equal(sa, sb); });
+    });
   }
 
     //----------------------------------------------------------------
