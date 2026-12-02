@@ -36,6 +36,10 @@ namespace mu2e {
 
   public:
 
+    // relative tolerance (in units of the bin width) for bin edges meeting XMax; shared with
+    // ConversionSpectrum, which must agree on which bin reaches XMax
+    static constexpr double kEdgeTolerance = 1.e-6;
+
     BinnedSpectrum(const fhicl::ParameterSet& psphys);
     BinnedSpectrum() : _fixMax(false), _finalBin(false), _binWidth(0.), _nBins(0) {}
 
@@ -98,8 +102,9 @@ namespace mu2e {
       }
       // add a truncated final bin up to XMax, unless the regular bins already reach it
       // (with a tolerance for the rounding error accumulated in the loop above)
-      if (_finalBin && abscissa[abscissa.size()-1] + _binWidth/2. < XMax - 1.e-6*_binWidth){
-        double step = abscissa[abscissa.size()-1] + _binWidth;
+      const double lastEdge = abscissa.empty() ? XMin : abscissa.back() + _binWidth/2.;
+      if (_finalBin && lastEdge < XMax - kEdgeTolerance*_binWidth){
+        double step = lastEdge + _binWidth/2.;
         abscissa.push_back(step);
         pdf.push_back(s.getWeight(step));
       }else{
@@ -107,6 +112,10 @@ namespace mu2e {
       }
 
       assert( abscissa.size() == pdf.size() );
+      if (abscissa.empty()) {
+        throw cet::exception("BADCONFIG")
+          << "BinnedSpectrum::initialize(): no bins in [" << XMin << ", " << XMax << "] with binWidth = " << BinWidth << "\n";
+      }
       _nBins    = abscissa.size();
       _xmin = abscissa[0] - _binWidth/2.;
       _xmax = abscissa[_nBins-1] + _binWidth/2.;

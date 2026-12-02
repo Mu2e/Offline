@@ -58,7 +58,7 @@ namespace mu2e {
       double elow = std::max(psphys.get<double>("elow",me), me);
       double ehi  = psphys.get<double>("ehi" );
       double bin  = psphys.get<double>("spectrumResolution");
-      if(!(ehi - elow >= bin))
+      if(!(ehi - elow >= bin*(1. - kEdgeTolerance)))
         throw cet::exception("BADCONFIG") << "ceLeadingLog: energy range [" << elow << ", " << ehi
                                           << "] must span at least one bin of width " << bin;
 

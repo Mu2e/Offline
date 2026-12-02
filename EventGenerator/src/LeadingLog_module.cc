@@ -126,20 +126,16 @@ namespace mu2e {
     // radiatively corrected spectrum (delta function + plus distribution) is
     // normalized to 1 over [m_e, E_max], so the fraction above the lower edge
     // is 1 minus the radiative tail integral below it.
-    const auto spectrumPSet = conf().spectrum.get<fhicl::ParameterSet>();
-    const std::string shape = spectrumPSet.get<std::string>("spectrumShape");
-    energyMin_ = spectrum_.getXMin();
-    energyMax_ = spectrum_.getXMaxUnbinned();
-    if (shape == "ceLeadingLog") {
-      spectrumType_ = SpectrumConfig::Type::kPhysical;
-      const ConversionSpectrum conversion(energyMax_, spectrum_.getBinWidth());
-      energyFraction_ = 1. - conversion.integral(_mass, energyMin_);
-    } else {
-      spectrumType_   = SpectrumConfig::Type::kOther;
-      energyFraction_ = 1.;
-      mf::LogWarning("LeadingLog") << "Spectrum shape \"" << shape
-                                   << "\" is not ceLeadingLog: SpectrumConfig energy fraction set to 1";
+    const std::string shape = conf().spectrum.get<fhicl::ParameterSet>().get<std::string>("spectrumShape");
+    if (shape != "ceLeadingLog") {
+      throw cet::exception("BADCONFIG")
+        << "LeadingLog: spectrumShape must be ceLeadingLog, not \"" << shape << "\"";
     }
+    spectrumType_   = SpectrumConfig::Type::kPhysical;
+    energyMin_      = spectrum_.getXMin();
+    energyMax_      = spectrum_.getXMaxUnbinned();
+    const ConversionSpectrum conversion(energyMax_, spectrum_.getBinWidth());
+    energyFraction_ = 1. - conversion.integral(_mass, energyMin_);
     if (verbosity_ > 0) {
       mf::LogInfo("LeadingLog") << "Sampled energy range [" << energyMin_ << ", " << energyMax_
                                 << "] MeV, spectrum fraction " << energyFraction_;
