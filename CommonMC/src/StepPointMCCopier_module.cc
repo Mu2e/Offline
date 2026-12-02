@@ -1,6 +1,6 @@
 //
 // StepPointMCCopier: copy a StepPointMC collection, writing each selected step `copies` (N) times in a row
-// and every other step once, and a std::vector<double> with the weight of each written step: 1/N for a copy,
+// and every other step once, and a PrimaryWeights with the weight of each written step: 1/N for a copy,
 // 1 otherwise. Used in cosmic stage 2 (Production/JobConfig/cosmic/S2ResamplerSplitMain.fcl): Mu2eG4 makes a
 // Geant4 primary of each written step with that weight (inputs.primaryWeights), so each stage-1 e+-/gamma
 // above the momentum cut (|p| > minMomentum) enters Geant4 N times with weight 1/N, and FamilySplitSource
@@ -30,6 +30,7 @@
 #include "fhiclcpp/types/Atom.h"
 #include "fhiclcpp/types/Sequence.h"
 
+#include "Offline/MCDataProducts/inc/PrimaryWeights.hh"
 #include "Offline/MCDataProducts/inc/SimParticle.hh"
 #include "Offline/MCDataProducts/inc/StepPointMC.hh"
 
@@ -77,7 +78,7 @@ namespace mu2e {
     }
     consumes<StepPointMCCollection>(input_);
     produces<StepPointMCCollection>(input_.instance());
-    produces<std::vector<double>>(input_.instance());
+    produces<PrimaryWeights>(input_.instance());
   }
 
   void StepPointMCCopier::produce(art::Event& event) {
@@ -96,12 +97,12 @@ namespace mu2e {
     const bool capped = maxCopied_ > 0 && nSel > maxCopied_;
     const unsigned n = capped ? 1 : copies_;
     auto out = std::make_unique<StepPointMCCollection>();
-    auto weights = std::make_unique<std::vector<double>>();
+    auto weights = std::make_unique<PrimaryWeights>();
     for (size_t i = 0; i < steps.size(); ++i) {
       const unsigned k = selected[i] ? n : 1;
       for (unsigned c = 0; c < k; ++c) {
         out->push_back(steps[i]);
-        weights->push_back(1. / static_cast<double>(k));
+        weights->add(1. / static_cast<double>(k));
       }
     }
     event.put(std::move(out), input_.instance());

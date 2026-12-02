@@ -31,6 +31,8 @@ namespace mu2e {
 
   private:
 
+    // weight: the Geant4 weight of the primary (G4PrimaryParticle::SetWeight), inherited by its secondaries and
+    // recorded as SimParticle::weight(); from inputs.primaryWeights for StepPoints primaries, 1 otherwise
     void addG4Particle(G4Event *event,
                        PDGCode::type pdgId,
                        double excitationEnergy,
