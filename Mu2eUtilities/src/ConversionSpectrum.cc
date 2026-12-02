@@ -4,9 +4,12 @@
 //
 // Mu2e includes
 #include <stddef.h>
+#include <algorithm>
 #include <cmath>
 // C++ includes
 #include <iostream>
+
+#include "cetlib_except/exception.h"
 
 #include "Offline/DataProducts/inc/PDGCode.hh"
 #include "Offline/GlobalConstantsService/inc/GlobalConstantsHandle.hh"
@@ -45,15 +48,17 @@ namespace mu2e {
 
 //-----------------------------------------------------------------------------
   double ConversionSpectrum::my_f(double E, void *p) {
-    double eMax  = ((ConversionSpectrum::Params_t*) p)->eMax;
-    double me    = ((ConversionSpectrum::Params_t*) p)->me;
-    double alpha = ((ConversionSpectrum::Params_t*) p)->alpha;
+    const double eMax  = ((ConversionSpectrum::Params_t*) p)->eMax;
+    const double me    = ((ConversionSpectrum::Params_t*) p)->me;
+    const double alpha = ((ConversionSpectrum::Params_t*) p)->alpha;
+    if(E < me) return 0.;
 
-    double f     = (1./eMax)*(alpha/(2*M_PI))*(log(4*E*E/me/me)-2.)*((E*E+eMax*eMax)/eMax/(eMax-E));
+    // Eq. 3 of R. Szafron Radiative Corrections in Bound States (2017)
+    // m_mu/Gamma_0 dGamma/dE_e = m_mu delta(E_max - E_e)
+    //  + alpha/2pi * [(ln[4E_max^2/m_e^2] - 2)(E_e^2 + m_mu^2)/(m_mu(E_max-E_e))] + W(E_e)
+    // Replace E_max ~ m_mu assumption with explicit E_max that is more appropriate for both e- and e+ conversion
+    const double f = (1./eMax)*(alpha/(2*M_PI))*(log(4*eMax*eMax/me/me)-2.)*((E*E+eMax*eMax)/eMax/(eMax-E));
 
-    // below 0.7 MeV the function becomes negative, work around
-
-    if (f < 0) f = 0;
     return f;
   }
 
@@ -86,22 +91,28 @@ namespace mu2e {
   }
 
 //-----------------------------------------------------------------------------
-  double ConversionSpectrum::evalIntegral(double de){
+// integral of the radiative tail (excluding the delta function) over [emin, emax],
+// clipped below at m_e. The tail diverges logarithmically at E_max (the plus
+// distribution), so emax must be below E_max.
+//-----------------------------------------------------------------------------
+  double ConversionSpectrum::integral(double emin, double emax) const {
+    if(emax >= _par.eMax)
+      throw cet::exception("BADCONFIG") << "ConversionSpectrum::integral: upper bound " << emax
+                                        << " must be below E_max = " << _par.eMax;
+    emin = std::max(emin, _par.me);
+    if(emax <= emin) return 0.;
+
     gsl_function F;
     F.function = &my_f;
-    F.params   = &_par;
+    F.params   = const_cast<Params_t*>(&_par);
 
-    size_t limit  = 1000;
-    double epsabs = 0.001;
-    double epsrel = 0.001;
+    const size_t limit  = 1000;
+    const double epsabs = 0.;    // relative tolerance only: the tail integral can be << 1
+    const double epsrel = 1.e-6;
 
-    gsl_integration_workspace * ws = gsl_integration_workspace_alloc(10000);
+    gsl_integration_workspace * ws = gsl_integration_workspace_alloc(limit);
 
-    double result, abserr;
-
-    double emin = 0.72;
-    double emax = _par.eMax-de;
-
+    double result(0.), abserr(0.);
     gsl_integration_qags(&F,
                          emin, emax,
                          epsabs,
@@ -112,7 +123,13 @@ namespace mu2e {
                          &abserr);
 
     gsl_integration_workspace_free(ws);
-    //    std::cout<<"il valore dell'integrale fino al penultimo bin e' "<< result<<std::endl;
     return result;
+  }
+
+//-----------------------------------------------------------------------------
+// integral of the radiative tail up to the start of the final (delta function) bin
+//-----------------------------------------------------------------------------
+  double ConversionSpectrum::evalIntegral(double de){
+    return integral(_par.me, _par.eMax-de);
   }
 }

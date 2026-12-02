@@ -1,5 +1,7 @@
 #include <exception>
 #include <string>
+#include <cmath>
+#include <algorithm>
 
 #include "Offline/ConfigTools/inc/ConfigFileLookupPolicy.hh"
 #include "Offline/DataProducts/inc/PDGCode.hh"
@@ -52,12 +54,17 @@ namespace mu2e {
 //-----------------------------------------------------------------------------
 // ehi determines the conversion electron energy (tabulated in the .FCL file)
       // should be total energy
-      double elow = psphys.get<double>("elow",0);
+      double me   = GlobalConstantsHandle<ParticleDataList>()->particle(PDGCode::e_minus).mass();
+      double elow = psphys.get<double>("elow",me);
       double ehi  = psphys.get<double>("ehi" );
                                         // for radiatively corrected spectrum, elow and ehi are derivatives
-      double bin   = psphys.get<double>("spectrumResolution");
-      // int    ratio = *ehi/bin;
-      // *ehi         = (ratio+1.)*bin;
+      double bin  = psphys.get<double>("spectrumResolution");
+      if(bin <= 0.)
+        throw cet::exception("BADCONFIG") << "Spectrum resolution must be greater than 0";
+
+      const double eps = 1e-6; // small number for rounding help
+      double elow_grid = std::ceil(elow/bin - eps)*bin;        // round up onto the k*bin grid
+      elow = std::max(elow_grid, std::ceil(me/bin - eps)*bin); // and stay above m_e
 
       _finalBin = true;
       this->initialize<ConversionSpectrum>(elow,ehi,bin,ehi,bin);

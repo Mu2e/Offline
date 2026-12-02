@@ -85,6 +85,12 @@ namespace mu2e {
     std::unique_ptr<CLHEP::RandGeneral> randSpectrum_;
     double endPointEnergy_;
 
+    // Generated spectrum restriction, saved in the SubRun SpectrumConfig
+    SpectrumConfig::Type spectrumType_;
+    double energyMin_;      // lower edge of the sampled energy range
+    double energyMax_;      // upper edge (the conversion endpoint)
+    double energyFraction_; // fraction of the full spectrum within [energyMin_, energyMax_]
+
   };
 
   //================================================================
@@ -115,6 +121,29 @@ namespace mu2e {
 
     randomUnitSphere_ = std::make_unique<RandomUnitSphere>(eng_);
     randSpectrum_ = std::make_unique<CLHEP::RandGeneral>(eng_, spectrum_.getPDF(), spectrum_.getNbins());
+
+    // Fraction of the full spectrum covered by the sampled energy range. The
+    // radiatively corrected spectrum (delta function + plus distribution) is
+    // normalized to 1 over [m_e, E_max], so the fraction above the lower edge
+    // is 1 minus the radiative tail integral below it.
+    const auto spectrumPSet = conf().spectrum.get<fhicl::ParameterSet>();
+    const std::string shape = spectrumPSet.get<std::string>("spectrumShape");
+    energyMin_ = spectrum_.getXMin();
+    energyMax_ = spectrum_.getXMaxUnbinned();
+    if (shape == "ceLeadingLog") {
+      spectrumType_ = SpectrumConfig::Type::kPhysical;
+      const ConversionSpectrum conversion(energyMax_, spectrum_.getBinWidth());
+      energyFraction_ = 1. - conversion.integral(_mass, energyMin_);
+    } else {
+      spectrumType_   = SpectrumConfig::Type::kOther;
+      energyFraction_ = 1.;
+      mf::LogWarning("LeadingLog") << "Spectrum shape \"" << shape
+                                   << "\" is not ceLeadingLog: SpectrumConfig energy fraction set to 1";
+    }
+    if (verbosity_ > 0) {
+      mf::LogInfo("LeadingLog") << "Sampled energy range [" << energyMin_ << ", " << energyMax_
+                                << "] MeV, spectrum fraction " << energyFraction_;
+    }
   }
 
   //================================================================
@@ -159,6 +188,8 @@ namespace mu2e {
 
   void LeadingLog::endSubRun(art::SubRun& sr) {
     auto config = std::make_unique<SpectrumConfig>();
+    config->add_var(SpectrumConfig::RestrictedVar("energy", energyFraction_, energyMin_, energyMax_, spectrumType_));
+    config->add_var(SpectrumConfig::RestrictedVar("cosz", 1., -1., 1.)); // isotropic, full range
     sr.put(std::move(config), art::fullSubRun());
   }
 

@@ -39,6 +39,8 @@ namespace mu2e {
     double getWeight                     (double E) const;
     double getCorrectedConversionSpectrum(double e) const ;
     double evalIntegral                  (double de);
+    // integral of the radiative tail (no delta function) over [emin, emax], clipped below at m_e; requires emax < E_max
+    double integral                      (double emin, double emax) const;
     static double  my_f                  (double E, void *p);
 
     void   setSpectrum   (int SpectrumType) { _spectrumType = SpectrumType; }
