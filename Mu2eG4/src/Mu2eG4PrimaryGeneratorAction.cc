@@ -29,7 +29,7 @@
 #include "Offline/Mu2eG4/inc/SimParticlePrimaryHelper.hh"
 #include "Offline/Mu2eUtilities/inc/ThreeVectorUtil.hh"
 #include "Offline/MCDataProducts/inc/GenParticle.hh"
-#include "Offline/MCDataProducts/inc/PrimaryWeights.hh"
+#include "Offline/MCDataProducts/inc/G4PrimaryWeights.hh"
 #include "Offline/MCDataProducts/inc/StepPointMC.hh"
 #include "Offline/MCDataProducts/inc/StageParticle.hh"
 #include "Offline/GeometryService/inc/GeomHandle.hh"
@@ -101,7 +101,7 @@ namespace mu2e {
       auto const h = artEvent->getValidHandle<StepPointMCCollection>(inputs.primaryTag());
       std::vector<double> const* weights = nullptr;
       if(inputs.primaryWeights()) {
-        auto const& pw = *artEvent->getValidHandle<PrimaryWeights>(*inputs.primaryWeights());
+        auto const& pw = *artEvent->getValidHandle<G4PrimaryWeights>(*inputs.primaryWeights());
         if(pw.steps() != h.id() || pw.weights().size() != h->size()) {
           throw cet::exception("GENE") << "Mu2eG4 inputs.primaryWeights: " << pw.weights().size()
                                        << " weights for the steps of product " << pw.steps() << ", primaries: "
