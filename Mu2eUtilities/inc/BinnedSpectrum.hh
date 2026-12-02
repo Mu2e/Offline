@@ -84,7 +84,7 @@ namespace mu2e {
 
       Shape s( std::forward<Args>(args)... );
       if (_fixMax){
-        for (double step = XMax-_binWidth/2.; step >= XMin + _binWidth/2.; step += _binWidth){
+        for (double step = XMax-_binWidth/2.; step >= XMin + _binWidth/2.; step -= _binWidth){
           abscissa.push_back( step );
           pdf     .push_back( s.getWeight(step) );
         }
@@ -96,7 +96,9 @@ namespace mu2e {
           pdf     .push_back( s.getWeight(step) );
         }
       }
-      if (_finalBin && abscissa[abscissa.size()-1] + _binWidth/2. < XMax){
+      // add a truncated final bin up to XMax, unless the regular bins already reach it
+      // (with a tolerance for the rounding error accumulated in the loop above)
+      if (_finalBin && abscissa[abscissa.size()-1] + _binWidth/2. < XMax - 1.e-6*_binWidth){
         double step = abscissa[abscissa.size()-1] + _binWidth;
         abscissa.push_back(step);
         pdf.push_back(s.getWeight(step));
