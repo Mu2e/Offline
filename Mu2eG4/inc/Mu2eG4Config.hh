@@ -239,7 +239,7 @@ namespace mu2e {
       fhicl::Atom<art::InputTag> primaryTag {Name("primaryTag"), Comment("Tag of the input collection for G4 primaries")};
 
       fhicl::OptionalAtom<art::InputTag> primaryWeights {Name("primaryWeights"),
-          Comment("primaryType StepPoints only: a G4PrimaryWeights with one weight per step of primaryTag, given to\n"
+          Comment("primaryType StepPoints only: a G4PrimaryWeightCollection, one weight per step of primaryTag, given to\n"
                   "the Geant4 primaries and so saved as SimParticle::weight(); absent: weight 1")};
 
       fhicl::Atom<art::InputTag> inputMCTrajectories {Name("inputMCTrajectories"),

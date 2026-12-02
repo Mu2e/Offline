@@ -1,6 +1,6 @@
 //
 // StepPointMCCopier: copy a StepPointMC collection, writing each selected step `copies` (N) times in a row
-// and every other step once, and a G4PrimaryWeights with the weight of each written step: 1/N for a copy,
+// and every other step once, and a G4PrimaryWeightCollection with the weight of each written step: 1/N for a copy,
 // 1 otherwise. Used in cosmic stage 2 (Production/JobConfig/cosmic/S2ResamplerSplitMain.fcl): Mu2eG4 makes a
 // Geant4 primary of each written step with that weight (inputs.primaryWeights), so each stage-1 e+-/gamma
 // above the momentum cut (|p| > minMomentum) enters Geant4 N times with weight 1/N, and FamilySplitSource
@@ -30,7 +30,7 @@
 #include "fhiclcpp/types/Atom.h"
 #include "fhiclcpp/types/Sequence.h"
 
-#include "Offline/MCDataProducts/inc/G4PrimaryWeights.hh"
+#include "Offline/MCDataProducts/inc/G4PrimaryWeight.hh"
 #include "Offline/MCDataProducts/inc/SimParticle.hh"
 #include "Offline/MCDataProducts/inc/StepPointMC.hh"
 
@@ -78,7 +78,7 @@ namespace mu2e {
     }
     consumes<StepPointMCCollection>(input_);
     produces<StepPointMCCollection>(input_.instance());
-    produces<G4PrimaryWeights>(input_.instance());
+    produces<G4PrimaryWeightCollection>(input_.instance());
   }
 
   void StepPointMCCopier::produce(art::Event& event) {
@@ -99,13 +99,15 @@ namespace mu2e {
     const size_t nOut = steps.size() + nSel * (n - 1);
     auto out = std::make_unique<StepPointMCCollection>();
     out->reserve(nOut);
-    auto weights = std::make_unique<G4PrimaryWeights>(event.getProductID<StepPointMCCollection>(input_.instance()));
+    auto weights = std::make_unique<G4PrimaryWeightCollection>();
     weights->reserve(nOut);
+    auto const outPID = event.getProductID<StepPointMCCollection>(input_.instance());
+    auto const outGetter = event.productGetter(outPID);
     for (size_t i = 0; i < steps.size(); ++i) {
       const unsigned k = selected[i] ? n : 1;
       for (unsigned c = 0; c < k; ++c) {
+        weights->emplace_back(art::Ptr<StepPointMC>(outPID, out->size(), outGetter), 1. / static_cast<double>(k));
         out->push_back(steps[i]);
-        weights->add(1. / static_cast<double>(k));
       }
     }
     event.put(std::move(out), input_.instance());

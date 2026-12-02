@@ -29,7 +29,7 @@
 #include "Offline/Mu2eG4/inc/SimParticlePrimaryHelper.hh"
 #include "Offline/Mu2eUtilities/inc/ThreeVectorUtil.hh"
 #include "Offline/MCDataProducts/inc/GenParticle.hh"
-#include "Offline/MCDataProducts/inc/G4PrimaryWeights.hh"
+#include "Offline/MCDataProducts/inc/G4PrimaryWeight.hh"
 #include "Offline/MCDataProducts/inc/StepPointMC.hh"
 #include "Offline/MCDataProducts/inc/StageParticle.hh"
 #include "Offline/GeometryService/inc/GeomHandle.hh"
@@ -99,20 +99,24 @@ namespace mu2e {
 
     case Mu2eG4PrimaryType::StepPoints: {
       auto const h = artEvent->getValidHandle<StepPointMCCollection>(inputs.primaryTag());
-      std::vector<double> const* weights = nullptr;
+      G4PrimaryWeightCollection const* weights = nullptr;
       if(inputs.primaryWeights()) {
-        auto const& pw = *artEvent->getValidHandle<G4PrimaryWeights>(*inputs.primaryWeights());
-        if(pw.steps() != h.id() || pw.weights().size() != h->size()) {
-          throw cet::exception("GENE") << "Mu2eG4 inputs.primaryWeights: " << pw.weights().size()
-                                       << " weights for the steps of product " << pw.steps() << ", primaries: "
-                                       << h->size() << " steps of product " << h.id() << "\n";
+        weights = artEvent->getValidHandle<G4PrimaryWeightCollection>(*inputs.primaryWeights()).product();
+        if(weights->size() != h->size()) {
+          throw cet::exception("GENE") << "Mu2eG4 inputs.primaryWeights: " << weights->size() << " weights for "
+                                       << h->size() << " primaries\n";
         }
-        for(double w : pw.weights()) {
-          if(!(std::isfinite(w) && w > 0.)) {
-            throw cet::exception("GENE") << "Mu2eG4 inputs.primaryWeights: weight " << w << "\n";
+        for(size_t i = 0; i < weights->size(); ++i) {
+          auto const& w = (*weights)[i];
+          if(w.step().id() != h.id() || w.step().key() != i) {
+            throw cet::exception("GENE") << "Mu2eG4 inputs.primaryWeights: weight " << i << " is for step "
+                                         << w.step().key() << " of product " << w.step().id() << ", not step " << i
+                                         << " of the primaries' product " << h.id() << "\n";
+          }
+          if(!(std::isfinite(w.weight()) && w.weight() > 0.)) {
+            throw cet::exception("GENE") << "Mu2eG4 inputs.primaryWeights: weight " << w.weight() << "\n";
           }
         }
-        weights = &pw.weights();
       }
       for(size_t i = 0; i < h->size(); ++i) {
         const auto& hit = (*h)[i];
@@ -125,7 +129,7 @@ namespace mu2e {
                       hit.time(),
                       hit.properTime(),
                       hit.momentum(),
-                      weights ? (*weights)[i] : 1.);
+                      weights ? (*weights)[i].weight() : 1.);
 
         perThreadObjects_->simParticlePrimaryHelper->addEntry(&hit);
       }
