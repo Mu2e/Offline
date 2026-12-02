@@ -16,8 +16,11 @@
 // It works for any number of secondaries (pair production) and for decays in flight. Decays at rest
 // (AtRestDoIt) and the continuous part (AlongStepDoIt) are passed through unchanged.
 //
-// The wrapper keeps the name, type and subtype of the wrapped process, so the creation codes of the
-// secondaries and the stopping code of the primary do not change. N depends on the G4Region of the volume
+// The wrapper keeps the name, type and subtype of the wrapped process and gives the secondaries the creator process
+// the wrapped one names, so the creation codes of the secondaries and the stopping code of the primary do not
+// change. Transportation and the combined processes (GammaGeneralProc, NeutronGeneralProc) are refused: the first
+// is not an interaction, and the second pick a sub-process per sample while Geant4 gives every secondary of a step
+// the creator of the last sample. N depends on the G4Region of the volume
 // in which the interaction happens, or is one factor everywhere (an entry without regions); elsewhere the
 // wrapped process runs once (N = 1).
 //
@@ -45,6 +48,7 @@ namespace mu2e {
                         std::vector<std::pair<const G4Region*, Copies>> const& regions);
 
     G4VParticleChange* PostStepDoIt(const G4Track& track, const G4Step& step) override;
+    const G4VProcess* GetCreatorProcess() const override { return pRegProcess->GetCreatorProcess(); }
 
     // G4WrapperProcess would call the master versions of the wrapped process
     void PrepareWorkerPhysicsTable(const G4ParticleDefinition& particle) override;

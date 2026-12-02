@@ -3,6 +3,7 @@
 //
 
 // C++ includes
+#include <cmath>
 #include <iostream>
 
 // Framework includes
@@ -100,11 +101,18 @@ namespace mu2e {
       auto const h = artEvent->getValidHandle<StepPointMCCollection>(inputs.primaryTag());
       std::vector<double> const* weights = nullptr;
       if(inputs.primaryWeights()) {
-        weights = &artEvent->getValidHandle<PrimaryWeights>(*inputs.primaryWeights())->weights();
-        if(weights->size() != h->size()) {
-          throw cet::exception("GENE") << "Mu2eG4 inputs.primaryWeights: " << weights->size() << " weights for "
-                                       << h->size() << " primaries\n";
+        auto const& pw = *artEvent->getValidHandle<PrimaryWeights>(*inputs.primaryWeights());
+        if(pw.steps() != h.id() || pw.weights().size() != h->size()) {
+          throw cet::exception("GENE") << "Mu2eG4 inputs.primaryWeights: " << pw.weights().size()
+                                       << " weights for the steps of product " << pw.steps() << ", primaries: "
+                                       << h->size() << " steps of product " << h.id() << "\n";
         }
+        for(double w : pw.weights()) {
+          if(!(std::isfinite(w) && w > 0.)) {
+            throw cet::exception("GENE") << "Mu2eG4 inputs.primaryWeights: weight " << w << "\n";
+          }
+        }
+        weights = &pw.weights();
       }
       for(size_t i = 0; i < h->size(); ++i) {
         const auto& hit = (*h)[i];

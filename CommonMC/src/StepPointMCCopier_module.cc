@@ -96,8 +96,11 @@ namespace mu2e {
     }
     const bool capped = maxCopied_ > 0 && nSel > maxCopied_;
     const unsigned n = capped ? 1 : copies_;
+    const size_t nOut = steps.size() + nSel * (n - 1);
     auto out = std::make_unique<StepPointMCCollection>();
-    auto weights = std::make_unique<PrimaryWeights>();
+    out->reserve(nOut);
+    auto weights = std::make_unique<PrimaryWeights>(event.getProductID<StepPointMCCollection>(input_.instance()));
+    weights->reserve(nOut);
     for (size_t i = 0; i < steps.size(); ++i) {
       const unsigned k = selected[i] ? n : 1;
       for (unsigned c = 0; c < k; ++c) {

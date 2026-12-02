@@ -102,6 +102,11 @@ namespace {
       if (proc == nullptr) {
         throw cet::exception("BADINPUT") << "physics.processCopies: " << part << " has no process named " << pname << "\n";
       }
+      if (proc->GetProcessType() == fTransportation || proc->GetProcessType() == fParallel ||
+          pname == "GammaGeneralProc" || pname == "NeutronGeneralProc") {
+        throw cet::exception("BADINPUT") << "physics.processCopies: " << pname << " of " << part
+                                         << " cannot be copied (see Mu2eG4ProcessCopier.hh)\n";
+      }
       const G4int ordAtRest = pmanager->GetProcessOrdering(proc, idxAtRest);
       const G4int ordAlongStep = pmanager->GetProcessOrdering(proc, idxAlongStep);
       const G4int ordPostStep = pmanager->GetProcessOrdering(proc, idxPostStep);
