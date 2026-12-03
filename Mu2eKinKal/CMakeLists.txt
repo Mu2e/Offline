@@ -116,13 +116,6 @@ cet_make_exec(NAME ExtrapolateSweepTest
       ROOT::GenVector
 )
 
-cet_build_plugin(KKTrackCloneTest art::module
-    REG_SOURCE src/KKTrackCloneTest_module.cc
-    LIBRARIES REG
-      Offline::Mu2eKinKal
-      Offline::RecoDataProducts
-)
-
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/data/TrainBkgFinal.dat   ${CURRENT_BINARY_DIR} data/TrainBkgFinal.dat   COPYONLY)
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/data/TrainBkgSeed.dat   ${CURRENT_BINARY_DIR} data/TrainBkgSeed.dat   COPYONLY)
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/data/TrainBkgTrigger.dat   ${CURRENT_BINARY_DIR} data/TrainBkgTrigger.dat   COPYONLY)
