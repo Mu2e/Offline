@@ -1,11 +1,11 @@
-// Pass events in which a generated particle, followed as a straight line from
-// its start point along its momentum (forward only), comes within a margin of a
-// solid tube: a cylinder of given radius parallel to the z axis, between zMin
-// and zMax (Mu2e frame). Meant for cosmic samples: a tube around the stopping
-// target region keeps the events whose CRY primaries can reach it, so a later
-// stage can skip the rest.
+// Pass cosmic events that can reach the stopping-target region: an event passes
+// when a generated particle of the listed PDG codes (the CRY muons), followed as
+// a straight line from its start point along its momentum (forward only), comes
+// within a margin of the region, a solid cylinder of given radius parallel to
+// the z axis between zMin and zMax (Mu2e frame). Placed after the cosmic
+// resampler, it lets Geant4 skip the draws that cannot reach the region.
 //
-// The distance from the ray to the tube is a convex function of the path
+// The distance from the ray to the region is a convex function of the path
 // length, so it is minimized exactly by a golden-section search.
 //
 // Yuri Oksuzian, 2026
@@ -30,24 +30,24 @@
 
 namespace mu2e {
 
-  class GenParticleTubeFilter : public art::EDFilter {
+  class CosmicTargetRegionFilter : public art::EDFilter {
   public:
     struct Config {
       using Name = fhicl::Name;
       using Comment = fhicl::Comment;
       fhicl::Atom<art::InputTag> genParticles{Name("genParticles"), Comment("GenParticleCollection to test")};
       fhicl::Sequence<int> pdgIds{Name("pdgIds"), Comment("PDG codes of the particles to test (both signs listed explicitly)")};
-      fhicl::Atom<double> axisX{Name("axisX"), Comment("Tube axis x, Mu2e frame (mm)")};
-      fhicl::Atom<double> axisY{Name("axisY"), Comment("Tube axis y, Mu2e frame (mm)")};
-      fhicl::Atom<double> radius{Name("radius"), Comment("Tube radius (mm)")};
-      fhicl::Atom<double> zMin{Name("zMin"), Comment("Tube upstream end, Mu2e frame (mm)")};
-      fhicl::Atom<double> zMax{Name("zMax"), Comment("Tube downstream end, Mu2e frame (mm)")};
-      fhicl::Atom<double> margin{Name("margin"), Comment("Pass if the ray comes within this distance of the tube (mm)")};
+      fhicl::Atom<double> axisX{Name("axisX"), Comment("Region axis x, Mu2e frame (mm)")};
+      fhicl::Atom<double> axisY{Name("axisY"), Comment("Region axis y, Mu2e frame (mm)")};
+      fhicl::Atom<double> radius{Name("radius"), Comment("Region radius (mm)")};
+      fhicl::Atom<double> zMin{Name("zMin"), Comment("Region upstream end, Mu2e frame (mm)")};
+      fhicl::Atom<double> zMax{Name("zMax"), Comment("Region downstream end, Mu2e frame (mm)")};
+      fhicl::Atom<double> margin{Name("margin"), Comment("Pass if the ray comes within this distance of the region (mm)")};
       fhicl::Atom<int> diagLevel{Name("diagLevel"), Comment("1: print run subrun event, closest distance and decision for every event"), 0};
     };
     using Parameters = art::EDFilter::Table<Config>;
 
-    explicit GenParticleTubeFilter(const Parameters& conf);
+    explicit CosmicTargetRegionFilter(const Parameters& conf);
     bool filter(art::Event& event) override;
     void endJob() override;
 
@@ -61,7 +61,7 @@ namespace mu2e {
     unsigned long nEvents_ = 0, nPassed_ = 0;
   };
 
-  GenParticleTubeFilter::GenParticleTubeFilter(const Parameters& conf)
+  CosmicTargetRegionFilter::CosmicTargetRegionFilter(const Parameters& conf)
     : art::EDFilter{conf}
     , genTag_(conf().genParticles())
     , pdgIds_(conf().pdgIds())
@@ -74,15 +74,15 @@ namespace mu2e {
     , diagLevel_(conf().diagLevel())
   {
     if (pdgIds_.empty()) {
-      throw cet::exception("BADCONFIG") << "GenParticleTubeFilter: pdgIds is empty, so no particle would be tested\n";
+      throw cet::exception("BADCONFIG") << "CosmicTargetRegionFilter: pdgIds is empty, so no particle would be tested\n";
     }
     if (!(radius_ > 0.) || !(zMax_ > zMin_) || !(margin_ >= 0.)) {
-      throw cet::exception("BADCONFIG") << "GenParticleTubeFilter: need radius > 0, zMax > zMin and margin >= 0\n";
+      throw cet::exception("BADCONFIG") << "CosmicTargetRegionFilter: need radius > 0, zMax > zMin and margin >= 0\n";
     }
   }
 
-  // Closest distance between the forward ray of the particle and the solid tube.
-  double GenParticleTubeFilter::distance(const GenParticle& gp) const {
+  // Closest distance between the forward ray of the particle and the region.
+  double CosmicTargetRegionFilter::distance(const GenParticle& gp) const {
     const CLHEP::Hep3Vector p3 = gp.momentum().vect();
     if (p3.mag2() <= 0.) return std::numeric_limits<double>::infinity();
     const CLHEP::Hep3Vector u = p3.unit();
@@ -97,7 +97,7 @@ namespace mu2e {
       return std::hypot(dr, dz);
     };
 
-    // The tube lies inside a sphere of radius S around its centre c. The
+    // The region lies inside a sphere of radius S around its centre c. The
     // minimum is at most dist(0) <= |start - c|, and dist(t) >= |t - tc| - S
     // with tc <= |start - c|, so it lies in [0, 2|start - c| + S].
     const double zc = 0.5 * (zMin_ + zMax_);
@@ -114,7 +114,7 @@ namespace mu2e {
     return std::min({fc, fd, dist(0.)});
   }
 
-  bool GenParticleTubeFilter::filter(art::Event& event) {
+  bool CosmicTargetRegionFilter::filter(art::Event& event) {
     const auto& gens = *event.getValidHandle<GenParticleCollection>(genTag_);
     double dmin = std::numeric_limits<double>::infinity();
     for (const auto& gp : gens) {
@@ -125,16 +125,16 @@ namespace mu2e {
     ++nEvents_;
     if (passed) ++nPassed_;
     if (diagLevel_ > 0) {
-      std::cout << "GenParticleTubeFilter " << event.run() << " " << event.subRun() << " " << event.event() << " "
+      std::cout << "CosmicTargetRegionFilter " << event.run() << " " << event.subRun() << " " << event.event() << " "
                 << std::setprecision(10) << dmin << " " << passed << "\n";
     }
     return passed;
   }
 
-  void GenParticleTubeFilter::endJob() {
-    mf::LogInfo("Summary") << "GenParticleTubeFilter: passed " << nPassed_ << " / " << nEvents_ << " events\n";
+  void CosmicTargetRegionFilter::endJob() {
+    mf::LogInfo("Summary") << "CosmicTargetRegionFilter: passed " << nPassed_ << " / " << nEvents_ << " events\n";
   }
 
 } // namespace mu2e
 
-DEFINE_ART_MODULE(mu2e::GenParticleTubeFilter)
+DEFINE_ART_MODULE(mu2e::CosmicTargetRegionFilter)
