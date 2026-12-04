@@ -72,7 +72,7 @@ namespace mu2e {
     auto const& calo_det = *(GeomHandle<mu2e::Calorimeter>());
     GeomHandle<DetectorSystem> det;
     auto toDetectorZ = [&det](double zmu2e) {
-      return zmu2e - det->getOrigin().z();
+      return det->toDetector(VEC3(0.0,0.0,zmu2e)).Z();
     };
 
     // Extract geometry from the first two disks (D0 and D1)
@@ -304,7 +304,7 @@ namespace mu2e {
     auto back= std::make_shared<KinKal::Disk>(outer->backDisk());
     KKGeom::DetectorSolenoid::MaterialCylinderCollection materialCylinders;
     auto toDetectorZ = [&det](double zmu2e) {
-      return zmu2e - det->getOrigin().z();
+      return det->toDetector(VEC3(0.0,0.0,zmu2e)).Z();
     };
     auto addMaterialCylinder = [this,&materialCylinders,&toDetectorZ](SurfaceId const& sid,
         double rin, double rout, double zcenter, double halfLength, std::string const& material) {
@@ -589,7 +589,7 @@ namespace mu2e {
           sheets.extend(AxisAlignedBox(pos-hvec,pos+hvec));
         }
         std::string const strongBackMaterial = "CRVStrongbackAl";
-        auto const sbcenter = sheets.center() - VEC3(det->getOrigin());
+        auto const sbcenter = det->toDetector(sheets.center());
         auto const sbplane = std::make_shared<KinKal::Rectangle>(wdir,udir,sbcenter,sheets.halfLength(ld),sheets.halfLength(wd));
         SurfaceId sbsid(SurfaceIdEnum::CRV_StrongBack, static_cast<int>(kkg_->passiveMaterialPlanes_.size()));
         kkg_->passiveMaterialPlanes_.emplace_back(sbsid, sbplane, strongBackMaterial, sheets.high(td)-sheets.low(td));
@@ -645,7 +645,7 @@ namespace mu2e {
     // for a uniform slab: reproduces the continuous angle-position covariance) while preserving the total
     // crossed material, so energy loss is correct.
     double const invSqrt3 = 1.0/std::sqrt(3.0);
-    auto const center0 = centerMu2e - VEC3(det.getOrigin());
+    auto const center0 = det.toDetector(centerMu2e);
     for(int iplane = 0; iplane < 2; ++iplane) {
       double const sign = iplane == 0 ? -1.0 : 1.0;
       auto const center = center0 + (sign*halfThickness*invSqrt3)*norm;

@@ -14,6 +14,9 @@
 // CLHEP includes
 #include "CLHEP/Vector/ThreeVector.h"
 
+// ROOT includes
+#include "Math/Vector3D.h"
+
 namespace mu2e {
 
   class DetectorSystem: virtual public Detector{
@@ -34,6 +37,15 @@ namespace mu2e {
     // Take a 3-vector in the mu2e system; return it in the detector system.
     CLHEP::Hep3Vector toDetector( CLHEP::Hep3Vector const& v ) const{
       return v-_origin;
+    }
+
+    // The same two transformations for ROOT GenVector 3-vectors (KinKal::VEC3).
+    ROOT::Math::XYZVector toMu2e( ROOT::Math::XYZVector const& v ) const{
+      return v+ROOT::Math::XYZVector(_origin);
+    }
+
+    ROOT::Math::XYZVector toDetector( ROOT::Math::XYZVector const& v ) const{
+      return v-ROOT::Math::XYZVector(_origin);
     }
 
     const CLHEP::Hep3Vector &getOrigin() const{
