@@ -1,6 +1,7 @@
 // Original author David Norvil Brown, University of Louisville
 // Numbers based on Mu2e geometry as of March 2016
 // See Mu2e docdb #4678 for more details on parameters
+// Some updates in docdb #59236
 
 // Sort boxes into "types"
 int Pipe.numberOfPipeTypes = 7; // RHR diffusion pump added as a separate type
@@ -83,7 +84,7 @@ string Pipe.fillMaterialType7 = "PSVacuum";
 vector<double> Pipe.centerType1Pipe1 = {-10076.2,3237.68,-3911.6};//{-10076.2,3548.68,-3911.6};
 vector<double> Pipe.centerType1Pipe2 = {-3588.6,1294.43,-3911.6};
 vector<double> Pipe.centerType1Pipe3 = {2899,1294.43,-4411.6};
-vector<double> Pipe.centerType1Pipe4 = {-10076.2,3834.48,-2692.4};//{-10076.2,4145.48,-2692.4}
+vector<double> Pipe.centerType1Pipe4 = {-10076.2,3834.48,-2692.4};// see doc-db 59236
 vector<double> Pipe.centerType1Pipe5 = {-8755.4,2488.13,-2692.4};
 vector<double> Pipe.centerType1Pipe6 = {-7434.6,2488.13,-3302};
 vector<double> Pipe.centerType1Pipe7 = {-1876.8,2488.13,-3911.6};
@@ -122,7 +123,7 @@ vector<double> Pipe.centerType3Pipe2 = { -2664.0,50.0,16000.0 };
 vector<double> Pipe.centerType3Pipe3 = { -5144.0,50.0,14600.0 };
 vector<double> Pipe.centerType3Pipe4 = { -5144.0,50.0,16000.0 };
 
-vector<double> Pipe.centerType4Pipe1 = {  6266.2,-41.7,-8155.8 }; //  6540.0,-47.0,-8097.619
+vector<double> Pipe.centerType4Pipe1 = {  6266.2,-41.7,-8155.8 }; // see doc-db 59236
 
 vector<double> Pipe.centerType5Pipe1 = { -2950.0, -500.0, 17420.0 };
 vector<double> Pipe.centerType5Pipe2 = { -3200.0, -250.0, 17420.0 };
@@ -212,7 +213,7 @@ double Pipe.rInType2Comp10 = 9.464;
 
 double Pipe.rInType3Comp1 = 200.0;
 
-double Pipe.rInType4Comp1 = 298.45; // 11 3/4 inches
+double Pipe.rInType4Comp1 = 298.45; // 11 3/4 inched (see doc-db 59236)
 
 double Pipe.rInType5Comp1 = 1.0; // "solid"
 
@@ -356,7 +357,7 @@ double Pipe.vOffsetType5Comp1 = 0.0;
 
 double Pipe.vOffsetType6Comp1 = 0.0;
 double Pipe.vOffsetType7Comp1 = 0.0;
-double Pipe.vOffsetType7Comp2 = 1091.8; // in fact is along the tube
+double Pipe.vOffsetType7Comp2 = 1091.8; // in fact is along the tube (see doc-db 59236)
 
 // Global stuff
 
