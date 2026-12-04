@@ -150,7 +150,6 @@ namespace mu2e {
         VolumeInfo pser("PSShieldEndRing"+osnum.str(),
                         eRing.originInMu2e() - parent.centerInMu2e(),
                        parent.centerInWorld);
-        //      std::cout << "endring = " << eRing.originInMu2e() << " " << parent.centerInMu2e() << std::endl;
         G4VSolid *aSolid = 0;
         if ( 1 == iER ) {
           // downstream - beam inlet tube penetrates
