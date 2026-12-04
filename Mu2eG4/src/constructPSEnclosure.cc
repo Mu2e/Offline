@@ -78,6 +78,48 @@ namespace mu2e {
                                pse->shellCone().halfLength(),
                                pse->shellCone().phi0(),
                                pse->shellCone().deltaPhi() };
+
+      // First create a Vacuum envelope
+
+      G4VSolid *psESVsolid = new G4Cons("PSEnclosureShellVacuumFull",0.,consParams[1],
+                                       0.,consParams[3],consParams[4],consParams[5],
+                                       consParams[6]);
+      auto polycone = pse->endPlatePolycone();
+      std::vector<double> rInnerZero(polycone.numZPlanes(), 0.0);
+      G4Polycone* basecone = new G4Polycone("PSEnclosureEndplateBaseConeClone",
+                                            polycone.phi0(),
+                                            polycone.phiTotal(),
+                                            polycone.numZPlanes(),
+                                            &polycone.zPlanes()[0],
+                                            rInnerZero.data(),
+                                            &polycone.rOuter()[0]
+                                            );
+      CLHEP::Hep3Vector coneOrigin = polycone.originInMu2e();
+      G4ThreeVector transRel = coneOrigin -pse->shellCone().originInMu2e();
+      G4SubtractionSolid* aSolidV =
+        new G4SubtractionSolid ( "PSEnclosureShellVacuum",
+                                 psESVsolid,
+                                 basecone,
+                                 0,
+                                 transRel);
+      G4ThreeVector _hallOriginInMu2e = parent.centerInMu2e();
+      VolumeInfo pssv("PSEnclosureShellVacuum",
+                      pse->shellCone().originInMu2e() + extraOffset - _hallOriginInMu2e,
+                      parent.centerInWorld);
+      pssv.solid = aSolidV;
+      pssv.solid->SetName(pssv.name);
+
+      VolumeInfo useAsParent = _helper->locateVolInfo( parent.name );
+      finishNesting(pssv,
+                    findMaterialOrThrow("PSVacuum"),
+                    0,
+                    pse->shellCone().originInMu2e() - parent.centerInMu2e()
+                    + extraOffset,  // offset
+                    useAsParent.logical,
+                    0,
+                    G4Colour::Gray(),
+                    pssv.name
+                    );
       //
       // Read pipe type 4 information from config file
       GeomHandle<Pipe>   pipeSet;
@@ -90,7 +132,6 @@ namespace mu2e {
       int it=3;
       int ip=0;
       double len = pLeng[it][ip] + 600; // must reach the shell
-      std::cout << "LENGTH = " << len << "\n";
 
       OrientationResolver* OR = new OrientationResolver();   // Get config info
       CLHEP::HepRotation* pipeRotat = new
@@ -109,20 +150,17 @@ namespace mu2e {
                                  vacuumTub,
                                  pipeRotat,
                                  pCent[it][ip]-pse->shellCone().originInMu2e() - extraOffset);
-      G4ThreeVector _hallOriginInMu2e = parent.centerInMu2e();
       VolumeInfo pss(sName,
                       pse->shellCone().originInMu2e() + extraOffset - _hallOriginInMu2e,
                        parent.centerInWorld);
       pss.solid = aSolid;
       pss.solid->SetName(pss.name);
-
-      VolumeInfo useAsParent = _helper->locateVolInfo( parent.name );
+      G4ThreeVector offsetZero(0.,0.,0.);
       finishNesting(pss,
                     findMaterialOrThrow(pse->shellCone().materialName()),
                     0,
-                    pse->shellCone().originInMu2e() - parent.centerInMu2e()
-                    + extraOffset,  // offset
-                    useAsParent.logical,
+                    offsetZero,  // offset
+                    pssv.logical,
                     0,
                     G4Colour::Blue(),
                     sName

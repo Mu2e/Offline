@@ -44,6 +44,7 @@
 #include "Geant4/G4SDManager.hh"
 #include "Geant4/G4LogicalVolume.hh"
 #include "Geant4/G4Tubs.hh"
+#include "Geant4/G4Cons.hh"
 #include "Geant4/G4SubtractionSolid.hh"
 
 #include "cetlib_except/exception.h"
@@ -341,33 +342,20 @@ namespace mu2e {
                                         psVacuumTubsParams.outerRadius(),
                                         psVacuumTubsParams.zHalfLength(),
                                         0., CLHEP::twopi);
-      auto polycone = pse->endPlatePolycone();
-      std::vector<double> rInners, rOuters(polycone.rOuter()), zPlanes(polycone.zPlanes());
-      if ( verbosityLevel > 1) {
-        cout << __func__ << " printing PS enclosure planes to subtract from PS vacuum:\n";
-      }
-      for(unsigned iplane = 0; iplane <= polycone.numZPlanes(); ++iplane) {
-        rInners.push_back(0.); //clear from center to outer radius
-        if( verbosityLevel > 1) {
-          if(iplane < polycone.numZPlanes()) {
-            cout << " (r1, r2, z) = (" << rInners[iplane] << ", " << rOuters[iplane]
-                 << ", " << zPlanes[iplane] << ")\n";
-          }
-        }
-      }
-      rOuters.insert(rOuters.begin(), rOuters.front());
-      zPlanes.insert(zPlanes.begin(), zPlanes.front()-1.e3); //clear beyond the endcap as well
-      G4Polycone* basecone = new G4Polycone("PSEnclosureEndplateBaseCone_FromPS",
-                                            polycone.phi0(),
-                                            polycone.phiTotal(),
-                                            zPlanes.size(),
-                                            &zPlanes[0],
-                                            &rInners[0],
-                                            &rOuters[0]
-                                            );
-      G4SubtractionSolid* psVacuumSolid = new G4SubtractionSolid("PSVacuum", psVacuumTubs, basecone,
+      //
+      auto shellCone = pse->shellCone();
+      G4VSolid *psEStoSub = new G4Cons("PSEnclosureShellToSub",
+                                       0.,
+                                       shellCone.outerRadius1(),
+                                       0.,
+                                       shellCone.outerRadius2(),
+                                       shellCone.halfLength(),
+                                       shellCone.phi0(),
+                                       shellCone.deltaPhi());
+      G4SubtractionSolid* psVacuumSolid = new G4SubtractionSolid("PSVacuum", psVacuumTubs, psEStoSub,
                                                                  nullptr, //assume no relative rotation
-                                                                 polycone.originInMu2e() - psVacuumParams.originInMu2e() + extraOffset);
+                                                                 shellCone.originInMu2e() - psVacuumParams.originInMu2e() + extraOffset);
+
       psVacuumInfo.solid = psVacuumSolid;
       finishNesting(psVacuumInfo,
                     findMaterialOrThrow(psVacuumParams.materialName()),
