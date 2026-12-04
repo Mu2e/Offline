@@ -552,7 +552,7 @@ namespace mu2e {
       ion.floatLevelBaseIndex = dynamic_cast<const G4Ions*>(pDef)->GetFloatLevelBaseIndex();
     }
 
-    _transientMap.insert(std::make_pair(kid,SimParticle( kid,
+    auto const inserted = _transientMap.insert(std::make_pair(kid,SimParticle( kid,
                                                          perThreadObjects_->simParticleHelper->simStage(),
                                                          parentPtr,
                                                          ppdgId,
@@ -565,6 +565,8 @@ namespace mu2e {
                                                          trk->GetTrackStatus(),
                                                          creationCode,
                                                          ion)));
+    // the Geant4 track weight at the start of the track: 1 unless event biasing changed it
+    inserted.first->second.setWeight(trk->GetWeight());
 
     // If this track has a parent, tell the parent about this track.
     if ( parentPtr.isNonnull() ){

@@ -1,5 +1,6 @@
 #include <exception>
 #include <string>
+#include <algorithm>
 
 #include "Offline/ConfigTools/inc/ConfigFileLookupPolicy.hh"
 #include "Offline/DataProducts/inc/PDGCode.hh"
@@ -52,12 +53,14 @@ namespace mu2e {
 //-----------------------------------------------------------------------------
 // ehi determines the conversion electron energy (tabulated in the .FCL file)
       // should be total energy
-      double elow = psphys.get<double>("elow",0);
+      // lepton energy can't be below m_e; the bins need not be aligned with E = 0 or ehi
+      double me   = GlobalConstantsHandle<ParticleDataList>()->particle(PDGCode::e_minus).mass();
+      double elow = std::max(psphys.get<double>("elow",me), me);
       double ehi  = psphys.get<double>("ehi" );
-                                        // for radiatively corrected spectrum, elow and ehi are derivatives
-      double bin   = psphys.get<double>("spectrumResolution");
-      // int    ratio = *ehi/bin;
-      // *ehi         = (ratio+1.)*bin;
+      double bin  = psphys.get<double>("spectrumResolution");
+      if(!(ehi - elow >= bin*(1. - kEdgeTolerance)))
+        throw cet::exception("BADCONFIG") << "ceLeadingLog: energy range [" << elow << ", " << ehi
+                                          << "] must span at least one bin of width " << bin;
 
       _finalBin = true;
       this->initialize<ConversionSpectrum>(elow,ehi,bin,ehi,bin);
