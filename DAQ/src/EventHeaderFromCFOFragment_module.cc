@@ -45,7 +45,7 @@
 #include <vector>
 
 // TRACE
-#include "trace.h"
+#include "TRACE/trace.h"
 #define TRACE_NAME "EventHeaderFromCFOFragment"
 
 namespace art {
