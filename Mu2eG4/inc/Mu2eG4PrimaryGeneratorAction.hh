@@ -31,6 +31,8 @@ namespace mu2e {
 
   private:
 
+    // weight: the Geant4 weight of the primary (G4PrimaryParticle::SetWeight), inherited by its secondaries and
+    // recorded as SimParticle::weight(); from inputs.primaryWeights for StepPoints primaries, 1 otherwise
     void addG4Particle(G4Event *event,
                        PDGCode::type pdgId,
                        double excitationEnergy,
@@ -38,7 +40,8 @@ namespace mu2e {
                        const G4ThreeVector& pos,
                        double time,
                        double properTime,
-                       const G4ThreeVector& mom);
+                       const G4ThreeVector& mom,
+                       double weight = 1.);
 
     int verbosityLevel_;
     // a tuple for ion tests

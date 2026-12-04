@@ -12,6 +12,7 @@
 #include "Offline/MCDataProducts/inc/ScorerConfigSummary.hh"
 #include "Offline/MCDataProducts/inc/SimParticle.hh"
 #include "Offline/MCDataProducts/inc/SimParticleRemapping.hh"
+#include "Offline/MCDataProducts/inc/G4PrimaryWeight.hh"
 #include "Offline/MCDataProducts/inc/StepPointMC.hh"
 #include "Offline/MCDataProducts/inc/StageParticle.hh"
 #include "Offline/MCDataProducts/inc/MCTrajectoryCollection.hh"
@@ -50,6 +51,7 @@ namespace mu2e {
 
     case Mu2eG4PrimaryType::StepPoints:
       cc.consumes<StepPointMCCollection>(inputs_.primaryTag());
+      if(inputs_.primaryWeights()) { cc.consumes<G4PrimaryWeightCollection>(*inputs_.primaryWeights()); }
       break;
 
     case Mu2eG4PrimaryType::SimParticleLeaves:

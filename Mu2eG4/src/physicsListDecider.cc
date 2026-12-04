@@ -23,7 +23,9 @@
 //    one of its known lists.  The default is QGSP_BERT 3.3.
 //
 // C++ includes
+#include <set>
 #include <string>
+#include <vector>
 
 // Framework includes
 #include "cetlib_except/exception.h"
@@ -67,6 +69,24 @@ namespace mu2e{
 
     G4VModularPhysicsList* tmpPL(nullptr);
     const string name = phys.physicsListName();
+
+    // physics.processCopies is made by Mu2eG4CustomizationPhysicsConstructor, which the special lists below do not
+    // register; and the spin decay registered after it replaces the process named Decay of these particles
+    std::vector<Mu2eG4Config::ProcessCopies> copies;
+    if ( phys.processCopies(copies) ) {
+      if ( name == "Minimal" || name == "MinDEDX" || name == "ErrorPhysicsList" ) {
+        throw cet::exception("BADINPUT") << "physics.processCopies does not work with physicsListName " << name << "\n";
+      }
+      const std::set<string> spinDecays{"mu-", "mu+", "pi-", "pi+", "kaon-", "kaon+"};
+      for ( const auto& c : copies ) {
+        for ( const auto& p : c.particles() ) {
+          if ( phys.decayMuonsWithSpin() && c.process() == "Decay" && spinDecays.count(p) ) {
+            throw cet::exception("BADINPUT") << "physics.processCopies of the " << p
+                                             << " Decay does not work with decayMuonsWithSpin\n";
+          }
+        }
+      }
+    }
 
     debug.diagLevel()>-1 && G4cout << __func__ << " invoked with " << name << G4endl;
 
