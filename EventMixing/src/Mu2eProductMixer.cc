@@ -275,6 +275,7 @@ namespace mu2e {
   //----------------------------------------------------------------
   void Mu2eProductMixer::beginSubRun(const art::SubRun& s) {
     subrunVolumes_.clear();
+    lastVolumeInputs_.clear();
     resampledEvents_ = 0;
     perEventSum_ = 0.;
     nDraws_ = 0;
@@ -697,6 +698,13 @@ namespace mu2e {
                                         PhysicalVolumeInfoMultiCollection& out,
                                         art::PtrRemapper const&)
   {
+    // Without event-level output only the subrun-level union matters, and inputs equal to those of the
+    // last merge add nothing to it. A resampler gets the same volume infos for every event it draws from
+    // one secondary SubRun: comparing them costs much less than merging them again.
+    if(!evtVolInstanceName_ && !in.empty() && sameAsLastVolumeInputs(in)) {
+      return false;
+    }
+
     if(!in.empty()) {
       // We add incoming data to the smaller event-level structure that eliminates
       // some duplicates.  Then we transfer unuque event level data into the larger
@@ -744,10 +752,25 @@ namespace mu2e {
         }
       }
 
+      if(!evtVolInstanceName_) {
+        lastVolumeInputs_.clear();
+        for(const auto& mcoll: in) {
+          lastVolumeInputs_.push_back(*mcoll);
+        }
+      }
     }
 
     const bool putVolsIntoEvent{evtVolInstanceName_};
     return putVolsIntoEvent;
+  }
+
+  //----------------------------------------------------------------
+  bool Mu2eProductMixer::sameAsLastVolumeInputs(std::vector<PhysicalVolumeInfoMultiCollection const*> const& in) const
+  {
+    // input by input, stage by stage, entry by entry (key and PhysicalVolumeInfo)
+    return std::ranges::equal(in, lastVolumeInputs_, [](auto const* a, auto const& b) {
+      return std::ranges::equal(*a, b, [](auto const& sa, auto const& sb) { return std::ranges::equal(sa, sb); });
+    });
   }
 
     //----------------------------------------------------------------
