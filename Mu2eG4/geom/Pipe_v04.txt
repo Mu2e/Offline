@@ -323,7 +323,7 @@ double Pipe.uOffsetType5Comp1 = 0.0;
 double Pipe.uOffsetType6Comp1 = 0.0;
 
 double Pipe.uOffsetType7Comp1 = 0.0;
-double Pipe.uOffsetType7Comp2 = 0.0;
+double Pipe.uOffsetType7Comp2 = 0.0; // there's an offset along the tube (see doc-db 59236)
 
 
 // in v
@@ -357,7 +357,7 @@ double Pipe.vOffsetType5Comp1 = 0.0;
 
 double Pipe.vOffsetType6Comp1 = 0.0;
 double Pipe.vOffsetType7Comp1 = 0.0;
-double Pipe.vOffsetType7Comp2 = 1091.8; // in fact is along the tube (see doc-db 59236)
+double Pipe.vOffsetType7Comp2 = 16.4; // this is in fact the longitudinal length (see doc-db 59236)
 
 // Global stuff
 

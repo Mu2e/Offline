@@ -250,7 +250,7 @@ namespace mu2e {
         for ( int ic = 0; ic < nComp; ic++ ) {
           // Create a tube for each "component" pipe and embed in the mother
           // Logical volume
-          if (it==6 && ic==1) len=16.4; // mm (pump oil)
+          if (it==6 && ic==1) len=cVOff[it][ic]; // special case: pump oil
           TubsParams componentParams(cInRad[it][ic],cOutRad[it][ic],len/2.0);
           TorusParams compTorParams(cInRad[it][ic],cOutRad[it][ic],len-cUOff[it][ic]);
 
@@ -266,9 +266,10 @@ namespace mu2e {
           // Until we place it, the mother should be centered at 0,0,0
           // So place relative to that using u- and v-components and w=0.
           CLHEP::Hep3Vector posComp(cUOff[it][ic],cVOff[it][ic],0.0);
+          // Special for PS pump oil
           if (it==6 && ic==1){
             posComp.setY(0.);
-            posComp.setZ(cVOff[it][ic]);
+            posComp.setZ(pLeng[it][ip]/2.-len/2.);
           }
           CLHEP::Hep3Vector tPosComp(0.0,0.0,cVOff[it][ic]);
           if ( isBend ) {
