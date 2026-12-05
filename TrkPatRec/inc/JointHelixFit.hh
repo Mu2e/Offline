@@ -71,6 +71,8 @@ namespace mu2e {
       // looseCenterScale limits the distance of the circle center from the tracker axis.
       double looseMinRadiusScale = .3;
       double looseMaxRadiusScale = 1.5;
+      // Each bit enables one winding trial. The fixed-grid finder starts with every trial enabled.
+      unsigned trialMask = ~0u;
       double looseCenterScale = 3;
 
       // Two trial helices can represent one solution if their transverse separation
@@ -900,6 +902,20 @@ namespace mu2e {
       }
 
     public:
+      // Refit a proposed owner using the normal native joint fit. Each input pulse
+      // has already won the two-track assignment, at most one pulse per straw.
+      Model refitOwned(Model model, std::vector<Hit> const& owned, double trust) {
+        hits_ = owned;
+        groups_.clear();
+        calo_.reset();
+        z0_ = model.z0;
+        auto bounds = std::minmax_element(hits_.begin(), hits_.end(),
+                                         [](auto const& a, auto const& b){ return a.z < b.z; });
+        span_ = bounds.second->z - bounds.first->z;
+        for (size_t i=0; i<hits_.size(); ++i) groups_.push_back({i});
+        return jointRefine(model, 0, trust, cfg_.nativeIterations);
+      }
+
       explicit Seeder(Config c = Config{}) : cfg_(c) {
         if (c.maxHits < 4 || c.probeHits < 2 || c.frequenciesPerSign < 2 || c.qMin <= 0 ||
             c.qMax <= c.qMin || c.modeBank < 1 || c.perFrequency < 1)
@@ -1049,6 +1065,7 @@ namespace mu2e {
               }
             }
 
+            if (f < 32 && !(cfg_.trialMask & (1u << f))) continue;
             // Use a sample of straws to rank the circle proposals at this winding rate.
             std::vector<Model> shortlist, backgroundShortlist;
             shortlist.reserve(cfg_.perFrequency + 1);
@@ -1464,6 +1481,7 @@ namespace mu2e {
             }
 
             legacy.prepareProbe(bases);
+            if (f < 32 && !(cfg.trialMask & (1u << f))) continue;
             std::vector<Model> legacyShort, legacyBackground, targetShort, targetBackground;
             for (auto* v : {&legacyShort, &legacyBackground})
               v->reserve(cfg.perFrequency + 1);

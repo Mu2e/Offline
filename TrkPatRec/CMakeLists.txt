@@ -19,6 +19,17 @@ cet_build_plugin(JointHelixFinder art::module
       Offline::TrackerGeom
 )
 
+cet_build_plugin(MixedCaloJointFinder art::module
+    REG_SOURCE src/MixedCaloJointFinder_module.cc
+    LIBRARIES REG
+      Offline::BFieldGeom
+      Offline::CalorimeterGeom
+      Offline::GeometryService
+      Offline::Mu2eUtilities
+      Offline::RecoDataProducts
+      Offline::TrackerGeom
+)
+
 cet_build_plugin(MergeTimeClusterHits art::module
     REG_SOURCE src/MergeTimeClusterHits_module.cc
     LIBRARIES REG

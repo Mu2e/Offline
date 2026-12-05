@@ -1,0 +1,48 @@
+# Run 1A joint helix seeding
+
+The joint finder fits a circle and a winding rate to straw hits from one time group. `MixedCaloJointFinder` first scores 11 winding rates and refines candidates near two peaks. If enough unused hits remain, the ordinary Online and Offline profiles can form a second track. When two candidates compete for one calorimeter cluster, the closest compatible helix gets that measurement.
+
+## Selecting a profile
+
+Include the following file with the job's other prologs.
+
+```fhicl
+#include "Offline/TrkPatRec/fcl/jointFinderProfiles.fcl"
+```
+
+Assign the profile under the producer label the path already consumes. For example, in a menu that prepares `SharedRawTC` and schedules `NewSeeds`:
+
+```fhicl
+physics.producers.NewSeeds: @local::JointRun1AOnline
+```
+
+Make this assignment before taking any downstream FHiCL copies of that producer. The profiles configure a producer. The enclosing job supplies its inputs, schedules it, and wires its outputs to the appropriate filters or track fitter.
+
+| Profile | Straw hits | Time groups | Maximum transverse / total momentum (MeV/c) | Search remaining hits for a second track |
+| --- | --- | --- | --- | --- |
+| `JointRun1AOnline` | `TrigMakeSH` | `SharedRawTC` | 250 / 400 | Yes |
+| `JointRun1AProton` | `TrigMakeSH` | `ProtonRawTC` | 300 / 800 | No |
+| `JointRun1AOffline` | `makeSH` | `IndGroups` | 140 / 400 | Yes |
+
+The three profiles share seven overrides. Four choose the search mode, fallback grid, number of starting guesses and early hit-support check. Three configure the additional calorimeter-supported seed collection. Six fields specify each profile's input collections, momentum coverage and second-track behavior. The remaining values follow the compiled defaults. To see the full configuration, run `mu2e --print-description MixedCaloJointFinder` in the built release.
+
+## Tuning and validation
+
+1. Keep the 11-rate scan and the two-peak selection fixed. Start from the profiles above. Hold Offline fixed while testing an Online change. Compare December APR and the current joint profile on the same input events, conditions, trigger menu and prescales.
+2. Start with seven runs: the reference configuration plus one lower and one higher value for each setting below. Then test the four low/high combinations of the two most influential settings. Reserve independent files for confirmation.
+
+   | Setting | What it controls | Low / current / high |
+   | --- | --- | --- |
+   | `quadSubsets` | Four-hit starting guesses per winding rate | 8 / 12 / 16 |
+   | `inlierQ` | Largest hit residual χ² admitted on the fitted seed | 7 / 9 / 12 |
+   | `perFrequency` | Starting guesses per winding rate retained for refinement | 1 / 2 / 3 |
+
+3. Count truth-matched electron and positron events once after trigger and Offline selection. Track the momentum-window acceptance, the tracker-front residual core within 250 keV/c, and the tails. Check the flat momentum samples, returning and single-leg cosmics, both muon directions, absorber electrons above and below threshold, and genuine two-daughter antiproton triggers. Count duplicate and single-particle double triggers. Check dedicated protons separately.
+4. On unbiased crossings, measure both the priority-path rate and the incremental full-menu rate at each beam intensity. Measure algorithm time on all events, including fast rejections. Report the mean, p95, p99 and fraction above 2 ms.
+5. Among configurations that meet the agreed rate, timing and calibration requirements, compare expected limits using the same signal and weighted background spectra in both channels. Minimize the larger of the two channel limits relative to its December APR reference. Keep paired differences and their uncertainties, and prefer the faster option when the difference is unresolved. A window-yield comparison is provisional until background statistics support the sensitivity calculation.
+
+## Standalone helix filter
+
+In the December reference menu, `apr_Hlx_30` and `apr_Hlx_50` share `AprHlx50HSFilter`. For a menu already running the joint finder on those paths, the companion trigger-config fragment `mu2e-trig-config/core/standalone16.fcl` sets the minimum to 16 straw hits for either winding sign. Include it after the filter definitions. It is independent of the conversion-track hit cuts and the dedicated proton paths.
+
+On the independent 1,200-event sample per charge, the joint standalone trigger accepted 235 → 421 matched positrons and 458 → 634 matched electrons when reducing the floor from 20 to 16. December APR accepted 378 and 571. Of 16,000 unbiased crossings, the change added 16 standalone accepts and one event to the reference physics-menu OR. This menu excludes the luminosity stream. A deployed rate estimate needs the deployment prescales and a larger unbiased sample.

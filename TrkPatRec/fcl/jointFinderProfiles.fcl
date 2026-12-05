@@ -1,0 +1,46 @@
+# Run 1A joint helix seed producer. The three profiles use the same compiled fitter.
+# Include with the other prologs at the start of the job. Assign the profile after the menu is built.
+BEGIN_PROLOG
+JointRun1ABase: {
+  module_type: MixedCaloJointFinder
+  # Winding search and work per cluster
+  adaptiveMode: 2  # 11 quick winding rates, refine near two peaks
+  frequencies: 5  # fixed-grid count if the adaptive scan returns early
+  quadSubsets: 12  # four-hit proposals sampled at each tested rate
+  SkipImpossibleHitSupport: true  # skip clusters with too few usable hits
+  # Competing winding and extra tracks
+  ProtectedEnabled: true  # also make the protected seed collection
+  ProtectedRequireCalo: true  # require a calorimeter cluster for protected seeds
+  ProtectedMaxEDepAvg: 2.5e-3  # maximum average hit energy for protected seeds (MeV)
+}
+
+JointRun1AOnline: {
+  @table::JointRun1ABase
+  rawHits: "TrigMakeSH"
+  clusterHits: "TrigMakeSH"
+  timeClusters: "SharedRawTC"
+  maxPt: 250
+  maxMomentum: 400
+  findMultipleHelices: true
+}
+
+JointRun1AProton: {
+  @table::JointRun1ABase
+  rawHits: "TrigMakeSH"
+  clusterHits: "TrigMakeSH"
+  timeClusters: "ProtonRawTC"
+  maxPt: 300
+  maxMomentum: 800
+  findMultipleHelices: false
+}
+
+JointRun1AOffline: {
+  @table::JointRun1ABase
+  rawHits: "makeSH"
+  clusterHits: "makeSH"
+  timeClusters: "IndGroups"
+  maxPt: 140
+  maxMomentum: 400
+  findMultipleHelices: true
+}
+END_PROLOG
