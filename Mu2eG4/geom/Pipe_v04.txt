@@ -213,7 +213,7 @@ double Pipe.rInType2Comp10 = 9.464;
 
 double Pipe.rInType3Comp1 = 200.0;
 
-double Pipe.rInType4Comp1 = 298.45; // 11 3/4 inched (see doc-db 59236)
+double Pipe.rInType4Comp1 = 298.45; // 11 3/4 inches (see doc-db 59236)
 
 double Pipe.rInType5Comp1 = 1.0; // "solid"
 
