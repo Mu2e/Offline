@@ -30,6 +30,7 @@
 #include "Offline/Mu2eG4/inc/nestTubs.hh"
 #include "Offline/Mu2eG4/inc/nestCons.hh"
 #include "Offline/Mu2eG4/inc/finishNesting.hh"
+#include "Offline/Mu2eG4/inc/constructTS.hh"
 
 #include "Offline/ProductionSolenoidGeom/inc/PSVacuum.hh"
 
@@ -44,6 +45,7 @@
 #include "Geant4/G4SDManager.hh"
 #include "Geant4/G4LogicalVolume.hh"
 #include "Geant4/G4Tubs.hh"
+#include "Geant4/G4Cons.hh"
 #include "Geant4/G4SubtractionSolid.hh"
 
 #include "cetlib_except/exception.h"
@@ -319,67 +321,45 @@ namespace mu2e {
     // drawings where the collimators enter the PS area
 
 
-    Tube const & psVacuumParams  = GeomHandle<PSVacuum>()->vacuum();
+
+    // lower Z is given by PSEnclosureShell higher Z
     GeomHandle<PSEnclosure> pse;
-    VolumeInfo psVacuumInfo("PSVacuum", psVacuumParams.originInMu2e() - _hallOriginInMu2e, parent.centerInWorld);
-    if(pse->version() < 3) {
-      psVacuumInfo = nestTubs( "PSVacuum",
-                               psVacuumParams.getTubsParams(),
+
+    CLHEP::Hep3Vector extraOffset(0.,0.,pse->getExtraOffset());
+    double psVacuumZMin= pse->shellCone().originInMu2e().z()  + pse->shellCone().halfLength() + extraOffset.z();
+
+    // upper Z is given by TS1UpstreamEndwall lower Z
+    GeomHandle<Beamline> bl;
+    TransportSolenoid const & ts  = bl->getTS();
+    StraightSection   const * strsec = ts.getTSVacuum<StraightSection>(TransportSolenoid::TSRegion::TS1);
+    double psVacuumZMax = strsec->getGlobal().z()-strsec->getHalfLength();
+    double psVacuumZHalfLength = (psVacuumZMax-psVacuumZMin)/2.0;
+    // get the other parameters from the original setting
+    Tube const & psVacuumParams  = GeomHandle<PSVacuum>()->vacuum();
+    TubsParams const& baseParams = psVacuumParams.getTubsParams();
+    TubsParams psVacuumTubsParams(
+                                  baseParams.innerRadius(),
+                                  baseParams.outerRadius(),
+                                  psVacuumZHalfLength,
+                                  baseParams.phi0(),
+                                  baseParams.phiMax()
+                                  );
+
+    CLHEP::Hep3Vector psVacuumOrigin = psVacuumParams.originInMu2e();
+    psVacuumOrigin.setZ((psVacuumZMin + psVacuumZMax) / 2.0);
+    CLHEP::Hep3Vector posInParent = psVacuumOrigin - _hallOriginInMu2e;
+
+    VolumeInfo psVacuumInfo("PSVacuum", posInParent, parent.centerInWorld);
+    psVacuumInfo = nestTubs( "PSVacuum",
+                               psVacuumTubsParams,
                                findMaterialOrThrow(psVacuumParams.materialName()),
                                0,
-                               psVacuumParams.originInMu2e()-_hallOriginInMu2e,
+                               posInParent,
                                parent,
                                0,
                                G4Colour::Blue(),
                                "PS"
                                );
-    } else { //remove any of the PS vacuum from the PS end cap region
-      CLHEP::Hep3Vector extraOffset(0.,0.,pse->getExtraOffset());
-      const TubsParams& psVacuumTubsParams = psVacuumParams.getTubsParams();
-      G4Tubs* psVacuumTubs = new G4Tubs("PSVacuumTube",
-                                        psVacuumTubsParams.innerRadius(),
-                                        psVacuumTubsParams.outerRadius(),
-                                        psVacuumTubsParams.zHalfLength(),
-                                        0., CLHEP::twopi);
-      auto polycone = pse->endPlatePolycone();
-      std::vector<double> rInners, rOuters(polycone.rOuter()), zPlanes(polycone.zPlanes());
-      if ( verbosityLevel > 1) {
-        cout << __func__ << " printing PS enclosure planes to subtract from PS vacuum:\n";
-      }
-      for(unsigned iplane = 0; iplane <= polycone.numZPlanes(); ++iplane) {
-        rInners.push_back(0.); //clear from center to outer radius
-        if( verbosityLevel > 1) {
-          if(iplane < polycone.numZPlanes()) {
-            cout << " (r1, r2, z) = (" << rInners[iplane] << ", " << rOuters[iplane]
-                 << ", " << zPlanes[iplane] << ")\n";
-          }
-        }
-      }
-      rOuters.insert(rOuters.begin(), rOuters.front());
-      zPlanes.insert(zPlanes.begin(), zPlanes.front()-1.e3); //clear beyond the endcap as well
-      G4Polycone* basecone = new G4Polycone("PSEnclosureEndplateBaseCone_FromPS",
-                                            polycone.phi0(),
-                                            polycone.phiTotal(),
-                                            zPlanes.size(),
-                                            &zPlanes[0],
-                                            &rInners[0],
-                                            &rOuters[0]
-                                            );
-      G4SubtractionSolid* psVacuumSolid = new G4SubtractionSolid("PSVacuum", psVacuumTubs, basecone,
-                                                                 nullptr, //assume no relative rotation
-                                                                 polycone.originInMu2e() - psVacuumParams.originInMu2e() + extraOffset);
-      psVacuumInfo.solid = psVacuumSolid;
-      finishNesting(psVacuumInfo,
-                    findMaterialOrThrow(psVacuumParams.materialName()),
-                    nullptr,
-                    psVacuumParams.originInMu2e()-_hallOriginInMu2e,
-                    parent.logical,
-                    0,
-                    G4Colour::Blue(),
-                    "PS"
-                    );
-    }
-    //    std::cout << "inside " << __func__ << psVacuumParams.originInMu2e() << " " << _hallOriginInMu2e << std::endl;
 
     // Build the production target using a dispatch registry to avoid growing if-else chains
     using ConstructorFunction = void (*)(const VolumeInfo&, const SimpleConfig&);
