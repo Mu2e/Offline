@@ -48,6 +48,7 @@
 #include "Offline/GeomPrimitives/inc/Polycone.hh"
 #include "Offline/ProductionSolenoidGeom/inc/PSVacuum.hh"
 #include "Offline/ProductionSolenoidGeom/inc/PSShield.hh"
+#include "Offline/ProductionSolenoidGeom/inc/PSEnclosure.hh"
 
 // G4 includes
 #include "Geant4/G4ThreeVector.hh"
@@ -2309,11 +2310,20 @@ namespace mu2e {
 
         Tube const & psVacuumParams  = GeomHandle<PSVacuum>()->vacuum();
 
-        pbarTS1InPos = ts.getTSVacuum<StraightSection>(TransportSolenoid::TSRegion::TS1)->getGlobal();
-        pbarTS1InPos.setZ( pbarTS1InPos.z() - ts.getTSVacuum<StraightSection>(TransportSolenoid::TSRegion::TS1)->getHalfLength() - pbarTS1InHalfLength + pbarTS1InOffset);
+        StraightSection   const *strsec = ts.getTSVacuum<StraightSection>(TransportSolenoid::TSRegion::TS1);
+        pbarTS1InPos = strsec->getGlobal();
+        pbarTS1InPos.setZ( pbarTS1InPos.z() - strsec->getHalfLength() - pbarTS1InHalfLength + pbarTS1InOffset);
         motherVolume = _helper->locateVolInfo("PSVacuum");
+
+        GeomHandle<PSEnclosure> pse;
+        CLHEP::Hep3Vector extraOffset(0.,0.,pse->getExtraOffset());
+        double psVacuumZMin= pse->shellCone().originInMu2e().z()  + pse->shellCone().halfLength() + extraOffset.z();
+        double psVacuumZMax = strsec->getGlobal().z()-strsec->getHalfLength();
+
         G4ThreeVector psVacuumOriginInMu2e = psVacuumParams.originInMu2e();
-        pbarTS1InPos = pbarTS1InPos - psVacuumOriginInMu2e;
+        CLHEP::Hep3Vector psVacuumOrigin = psVacuumParams.originInMu2e();
+        psVacuumOrigin.setZ((psVacuumZMin + psVacuumZMax) / 2.0);
+        pbarTS1InPos = pbarTS1InPos - psVacuumOrigin;
 
         if ( verbosityLevel > 0 ) {
 
