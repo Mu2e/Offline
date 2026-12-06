@@ -53,13 +53,14 @@ namespace mu2e
       fhicl::Atom<double> digitizationEnd{Name("digitizationEnd"), Comment("end of digitization after DAQ event window start")}; //1500ns (1700ns...1725ns after POT)
       fhicl::Atom<art::InputTag> eventWindowMarkerTag{Name("eventWindowMarkerTag"), Comment("EventWindowMarker producer"),"EWMProducer" };
       fhicl::Atom<art::InputTag> protonBunchTimeMCTag{Name("protonBunchTimeMCTag"), Comment("ProtonBunchTimeMC producer"),"EWMProducer" };
-      fhicl::Atom<double> minVoltage{Name("minVoltage")};                       //0.022V (corresponds to 3.5PE)
+      fhicl::Atom<double> minVoltage{Name("minVoltage")};                       //0.031V (corresponds to 5.5PE)
       fhicl::Atom<double> noise{Name("noise")};                                 //4.0e-4V
       fhicl::Atom<bool>   useTimeOffsetDB{Name("useTimeOffsetDB")};             //false, will be applied at reco
       fhicl::Atom<double> timeOffsetScale{Name("timeOffsetScale")};             //1.0ns (scale factor applied to the database values)
-      fhicl::Atom<double> singlePEWaveformMaxTime{Name("singlePEWaveformMaxTime")};        //100ns
-      fhicl::Atom<double> singlePEWaveformPrecision{Name("singlePEWaveformPrecision")};    //1.0 ns
-      fhicl::Atom<double> singlePEWaveformStretchFactor{Name("singlePEWaveformStretchFactor")};    //1.047
+      fhicl::Atom<double> singlePEWaveformMaxTime{Name("singlePEWaveformMaxTime")};        //4000ns due to the long undershoot
+      fhicl::Atom<double> singlePEWaveformPrecision{Name("singlePEWaveformPrecision")};    //0.5 ns
+      fhicl::Atom<double> singlePEWaveformStretchFactor{Name("singlePEWaveformStretchFactor")}; //0.974
+      fhicl::Atom<double> singlePEWaveformScaleFactor{Name("singlePEWaveformScaleFactor")};     //1.146
       fhicl::Atom<double> singlePEReferenceCharge{Name("singlePEReferenceCharge")}; //2.652e-13 C (the charge which was used to generate the above 1PE waveform)
 
       fhicl::Atom<int> numberSamplesZS{Name("numberSamplesZS")}; //12
@@ -135,12 +136,13 @@ namespace mu2e
   {
     double singlePEWaveformPrecision(conf().singlePEWaveformPrecision());
     double singlePEWaveformStretchFactor(conf().singlePEWaveformStretchFactor());
+    double singlePEWaveformScaleFactor(conf().singlePEWaveformScaleFactor());
     double singlePEReferenceCharge(conf().singlePEReferenceCharge());
     ConfigFileLookupPolicy configFile;
     _singlePEWaveformFileName = configFile(_singlePEWaveformFileName);
     _makeCrvWaveforms = boost::shared_ptr<mu2eCrv::MakeCrvWaveforms>(new mu2eCrv::MakeCrvWaveforms());
     _makeCrvWaveforms->LoadSinglePEWaveform(_singlePEWaveformFileName, singlePEWaveformPrecision, singlePEWaveformStretchFactor,
-                                            _singlePEWaveformMaxTime, singlePEReferenceCharge);
+                                            singlePEWaveformScaleFactor,_singlePEWaveformMaxTime, singlePEReferenceCharge);
     produces<CrvDigiMCCollection>();
     if(_simulateNZS) produces<CrvDigiMCCollection>("NZS");
   }

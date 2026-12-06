@@ -11,7 +11,7 @@ namespace mu2eCrv
 {
 
 void MakeCrvWaveforms::LoadSinglePEWaveform(const std::string &filename, double singlePEWaveformPrecision, double singlePEWaveformStretchFactor,
-                                            double singlePEWaveformMaxTime, double singlePEReferenceCharge)
+                                            double singlePEWaveformScaleFactor, double singlePEWaveformMaxTime, double singlePEReferenceCharge)
 {
   _singlePEWaveformPrecision = singlePEWaveformPrecision;
   _singlePEWaveformMaxTime = singlePEWaveformMaxTime;
@@ -19,37 +19,50 @@ void MakeCrvWaveforms::LoadSinglePEWaveform(const std::string &filename, double 
   std::ifstream f(filename.c_str());
   if(!f.good()) throw std::logic_error("Could not open single PE waveform file. "+filename);
 
-  double currentTime=0, currentVoltage=0;
-  double previousTime=0, previousVoltage=0;
-  unsigned int index=0;
-  while(f >> currentTime >> currentVoltage)
-  {
-    currentTime*=singlePEWaveformStretchFactor;
-    if(index!=0)
-    {
-      double t=index*singlePEWaveformPrecision;
-      while(currentTime>=t && index*singlePEWaveformPrecision<singlePEWaveformMaxTime)
-      {
-        double fraction=(t-previousTime)/(currentTime-previousTime);
-        double voltage=(currentVoltage-previousVoltage)*fraction+previousVoltage;
-        _singlePEWaveform.push_back(voltage);
-        index++;
-        t=index*singlePEWaveformPrecision;
-      }
-      if(index*singlePEWaveformPrecision>=singlePEWaveformMaxTime) break;
-    }
-    else
-    {
-      _singlePEWaveform.push_back(currentVoltage);
-      index++;
-    }
-    previousTime=currentTime;
-    previousVoltage=currentVoltage;
-  }
+  //read the waveform from the text file
+  double t=0, v=0;
+  std::vector<std::pair<double,double>> tmpWaveform;
+  while(f >> t >> v) tmpWaveform.emplace_back(t,v);
   f.close();
 
-  if(_singlePEWaveform.empty())
-    throw std::logic_error("Could not read any single PE waveform points from "+filename);
+  if(tmpWaveform.empty()) throw std::logic_error("Could not read any single PE waveform points from "+filename);
+
+  //find the peak time
+  double peakTime=std::max_element(tmpWaveform.begin(), tmpWaveform.end(), [](const auto& a, const auto& b){return a.second<b.second;})->first;
+
+  //scale the waveform and stretch it (with the waveform peak being the center so that the peak time doesn't get changed)
+  for(auto& w: tmpWaveform)
+  {
+    w.first=peakTime-(peakTime-w.first)*singlePEWaveformStretchFactor;
+    w.second*=singlePEWaveformScaleFactor;
+  }
+
+  //build the _singlePEWaveform vector in steps of singlePEWaveformPrecision
+  size_t index=1;
+  for(double currentTime=0; currentTime<=singlePEWaveformMaxTime; currentTime+=singlePEWaveformPrecision)
+  {
+    while(index<tmpWaveform.size())
+    {
+      double t1=tmpWaveform[index-1].first;
+      double v1=tmpWaveform[index-1].second;
+      double t2=tmpWaveform[index].first;
+      double v2=tmpWaveform[index].second;
+      if(currentTime<t1) //this can happen at the beginning for squeezed waveforms
+      {
+        _singlePEWaveform.push_back(0);
+        break;
+      }
+      if(currentTime>=t1 && currentTime<t2)
+      {
+        double fraction=(currentTime-t1)/(t2-t1);
+        double voltage=(v2-v1)*fraction+v1;
+        _singlePEWaveform.push_back(voltage);
+        break;
+      }
+      index++;
+    }
+  }
+
   _singlePEMaxVoltage = *std::max_element(_singlePEWaveform.begin(), _singlePEWaveform.end());
 }
 

@@ -1,0 +1,75 @@
+# finds the average shape of the dark counts (incl. ringing and undershoot) and creates the single PE waveform txt file that is used by MC
+# example raw file is a low threshold calibration file from a bias scan at the a high bias (at the extracted position)
+# mu2e -c Offline/CRVReco/test/singlePEwaveform.fcl -n 10000 /pnfs/mu2e/tape/phy-raw/raw/mu2e/lowth_crv/kpp_crv/art/c7/63/raw.mu2e.lowth_crv.kpp_crv.124767_000001-001.art
+
+#include "Offline/fcl/standardServices.fcl"
+
+process_name : singlePEwaveform
+
+source :
+{
+  module_type : RootInput
+}
+services :
+{
+  @table::Services.Reco
+}
+
+physics:
+{
+  producers :
+  {
+    CrvDigi :
+    {
+      module_type   : CrvDigisFromArtdaqFragmentsFEBII
+      diagLevel     : 0
+      useROC4asROC2 : true
+    }
+  }
+  analyzers:
+  {
+    CrvAverageSinglePEWaveform :
+    {
+      module_type        : CrvAverageSinglePEWaveform
+      crvDigiModuleLabel : "CrvDigi"
+      fileName           : "singlePEWaveform.txt"
+    }
+  }
+
+  TriggerPath : [ CrvDigi ]
+  EndPath :     [ CrvAverageSinglePEWaveform ]
+  trigger_paths : [ TriggerPath ]
+  end_paths :     [ EndPath ]
+}
+
+# Undershoot parameterization for CrvAverageSinglePEWaveform
+#
+# undershootTimes: times in ns after the pulse peak
+# undershootValues: waveform below the pedestal as a fraction of the 1PE peak height
+#
+# The shape comes from the CRV waveform plots in docdb 34578
+#      time after peak [ns]:  85    110   135   160   200   then exponential recovery
+#      fraction of minimum:   0.58  0.82  0.92  0.96  1.00  exp(-(t-200 ns)/1000 ns)   (0.72 at 560 ns, 0.49 at 960 ns, 0.32 at 1340 ns)
+#    (onset read from 5 traces, recovery from all 8; tau = 1000 ns, single traces 870...1130 ns)
+#
+# The depth comes from zero net area: the undershoot is caused by the AC coupling of the electronics, which transmits no DC,
+# so the integral of the complete single PE waveform must be zero, i.e. undershoot area = positive pulse area.
+# With the shape above this requires a minimum of 2.87 % of the 1PE peak.
+#
+# These undershoot points are written after the measured part of the waveform (which ends ~93 ns after the peak).
+# After 3000 ns, the undershoot is assumed to increase linearly to 0 until 4000 ns.
+
+physics.analyzers.CrvAverageSinglePEWaveform.undershootTimes  : [ 110, 135, 160, 200, 400, 600, 800, 1000, 1300, 1600, 2000, 2500, 3000 ] #times after the single PE peak
+physics.analyzers.CrvAverageSinglePEWaveform.undershootValues : [ -0.02353, -0.02640, -0.02755, -0.02870, -0.02350, -0.01924, -0.01575, -0.01290, -0.00955, -0.00708, -0.00474, -0.00288, -0.00175 ] #fraction of the single PE peak height that sits below the pedestal
+physics.analyzers.CrvAverageSinglePEWaveform.undershootEnd    : 4000   #absolute time in the single PE waveform file
+
+services.TFileService.fileName     : "singlePEWaveform.root"
+services.GeometryService.inputFile : "Offline/Mu2eG4/geom/geom_common_extracted.txt"
+services.ProditionsService.crvStatus.useDb : true
+services.ProditionsService.crvCalib.useDb  : false
+services.DbService.purpose : CRV_COMMISSIONING
+services.DbService.version : v1_0
+services.DbService.nearestMatch : true
+services.DbService.verbose  : 0
+services.TimeTracker.printSummary : true
+services.scheduler.wantSummary    : true

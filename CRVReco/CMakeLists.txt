@@ -130,6 +130,19 @@ cet_build_plugin(PrintCrvChannelMap art::module
       Offline::GeometryService
 )
 
+cet_build_plugin(CrvAverageSinglePEWaveform art::module
+    REG_SOURCE src/CrvAverageSinglePEWaveform_module.cc
+    LIBRARIES REG
+      art_root_io::TFileService_service
+      ROOT::Hist
+      Offline::CRVReco
+      Offline::CRVConditions
+      Offline::DataProducts
+      Offline::RecoDataProducts
+      Offline::ProditionsService
+)
+
+
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/fcl/prolog_v11.fcl ${CURRENT_BINARY_DIR} fcl/prolog_v11.fcl)
 
 install_source(SUBDIRS src)
