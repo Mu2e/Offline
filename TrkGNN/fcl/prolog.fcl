@@ -28,7 +28,20 @@ TrkGNN : {
       HelixFitter        : { @table::TrkReco.RobustHelixFit }
       T0Calculator       : { @table::TrkPatRec.TimeCalculator }
       diagLevel          : 0
+      # calo model only (ONNX with 4 inputs); ignored by a hit-only model. Windows must match build_graphs.py
+      CaloClusterCollection : "CaloClusterMaker"
+      CaloWindow         : { DtOffset : -3.1  DtIntercept : 4.4  DtSlope : 5.4  MinDtResidual : -15.0  MaxDtResidual : 20.0
+                             MaxDeltaPhi : 1.6  MaxDeltaXY : 700.0  MinEnergy : 0.0 }
+      MinCaloEdgeScore   : 0.5
+      MinCaloScoreSum    : 3.0
     }
   }
+}
+# calo model h32s4_calo_v1: IGNCalo (CaloClusters as a second node type), same architecture/events/epochs as
+# h32s4_v1 (graphs_calo/v1: hit graphs identical to graphs/v1), trained with --calo 2026-12-05.
+# Val (seq 80): hc_target_eff 0.997, hc_purity 0.918, cl_ce_eff 0.975, cl_fake 0.007; hit metrics as v1
+TrkGNN.producers.GNNTrackFinderCalo : {
+  @table::TrkGNN.producers.GNNTrackFinder
+  ModelFile          : "Offline/TrkGNN/data/GNNTrackFinder_h32s4_calo_v1.onnx"
 }
 END_PROLOG

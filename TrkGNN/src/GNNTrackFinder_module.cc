@@ -11,6 +11,11 @@
 // The GNN and its graph definition come from tracking-studies/exatrkx/gnn (model.py, build_graphs.py).
 // All candidates are passed on (design option 1); routing by helicity/direction to the KinKal fits is planned.
 //
+// Calo model (ONNX with 4 inputs, model.IGNCalo): CaloClusters are a second node type with hit -> cluster edges
+// (windows CaloWindow, must match build_graphs.py). Each candidate gets the cluster with the largest summed
+// hit-cluster score over its hits (edges with score >= MinCaloEdgeScore; sum >= MinCaloScoreSum): it is stored in
+// the TimeCluster (so HelixSeed::caloCluster() and KinKal see it) and enters the t0 as in RobustHelixFinder::updateT0.
+//
 #include "art/Framework/Core/EDProducer.h"
 #include "art/Framework/Principal/Event.h"
 #include "art/Framework/Principal/Handle.h"
@@ -29,6 +34,7 @@
 #include "Offline/GeometryService/inc/GeomHandle.hh"
 #include "Offline/Mu2eUtilities/inc/HelixTool.hh"
 #include "Offline/ProditionsService/inc/ProditionsHandle.hh"
+#include "Offline/RecoDataProducts/inc/CaloCluster.hh"
 #include "Offline/RecoDataProducts/inc/ComboHit.hh"
 #include "Offline/RecoDataProducts/inc/HelixSeed.hh"
 #include "Offline/RecoDataProducts/inc/TimeCluster.hh"
@@ -70,6 +76,21 @@ namespace mu2e {
       fhicl::Table<RobustHelixFit::Config> helixFit{Name("HelixFitter"), Comment("RobustHelixFit configuration")};
       fhicl::Table<TrkTimeCalculator::Config> t0Calc{Name("T0Calculator"), Comment("t0 calculator")};
       fhicl::Atom<int> diag{Name("diagLevel"), Comment("1: per-event TTree with counts and timing"), 0};
+      fhicl::Atom<art::InputTag> ccTag{Name("CaloClusterCollection"), Comment("CaloClusters (used only by a calo model)"), art::InputTag("CaloClusterMaker")};
+      struct CaloWindow {
+        fhicl::Atom<float> dtOffset{fhicl::Name("DtOffset"), fhicl::Comment("calo - tracker time offset (ns)"), -3.1};
+        fhicl::Atom<float> dtA{fhicl::Name("DtIntercept"), fhicl::Comment("CE dt line at dz = 0 (ns)"), 4.4};
+        fhicl::Atom<float> dtB{fhicl::Name("DtSlope"), fhicl::Comment("CE dt line slope (ns/m)"), 5.4};
+        fhicl::Atom<float> dtLo{fhicl::Name("MinDtResidual"), fhicl::Comment("ns"), -15.0};
+        fhicl::Atom<float> dtHi{fhicl::Name("MaxDtResidual"), fhicl::Comment("ns"), 20.0};
+        fhicl::Atom<float> maxDPhi{fhicl::Name("MaxDeltaPhi"), fhicl::Comment("rad"), 1.6};
+        fhicl::Atom<float> maxDxy{fhicl::Name("MaxDeltaXY"), fhicl::Comment("mm"), 700.0};
+        fhicl::Atom<float> minE{fhicl::Name("MinEnergy"), fhicl::Comment("MeV"), 0.0};
+      };
+      fhicl::Table<CaloWindow> caloWindow{Name("CaloWindow"), Comment("hit -> cluster edges: must match the training graphs")};
+      fhicl::Atom<float> minHCScore{Name("MinCaloEdgeScore"), Comment("hit-cluster edges counted for the candidate's cluster"), 0.5};
+      fhicl::Atom<float> minHCSum{Name("MinCaloScoreSum"), Comment("min summed hit-cluster score to attach a cluster"), 3.0};
+      fhicl::Atom<bool> useCaloT0{Name("UseCaloT0"), Comment("include the attached cluster's time in the seed t0"), true};
     };
     using Parameters = art::EDProducer::Table<Config>;
     explicit GNNTrackFinder(const Parameters& conf);
@@ -79,7 +100,7 @@ namespace mu2e {
 
   private:
     bool fillHits(ComboHitCollection const& chcol, std::vector<uint16_t> const& idx, RobustHelixFinderData& hd);
-    void updateT0(RobustHelixFinderData& hd);
+    void updateT0(RobustHelixFinderData& hd, CaloCluster const* cc);
     void fillGoodHits(RobustHelixFinderData& hd);
     float phizResidual(RobustHelixFinderData const& hd) const;
     bool unwrapFZ(RobustHelixFinderData& hd) const;
@@ -88,8 +109,12 @@ namespace mu2e {
                    std::vector<std::pair<size_t, size_t>>& seg) const;
     float stretchScore(RobustHelixFinderData const& hd) const;
 
-    art::InputTag _chTag;
+    art::InputTag _chTag, _ccTag;
     GNNEdgeConfig _ecfg;
+    GNNCaloConfig _ccfg;
+    float _minHCScore, _minHCSum;
+    bool _useCaloT0;
+    const Calorimeter* _calo = nullptr;
     float _minNodeProb, _minEdgeScore;
     unsigned _minHits, _minStrawHits;
     std::vector<int> _helicities;
@@ -108,16 +133,20 @@ namespace mu2e {
     int _subrun = 0, _ctc = 0, _cnch = 0, _cnsh = 0, _cfilled = 0, _ccircle = 0, _cseed = 0;
     std::vector<int> _chelok;  // goodHelix per entry of Helicities
     float _cradius = 0;
+    int _ccl = -1;          // attached cluster (index in the CaloClusterCollection), -1 none
+    float _cclsum = 0;      // its summed hit-cluster score
+    int _ncl = 0, _nhc = 0, _ncalo = 0;
     int _event = 0, _nhits = 0, _nedges = 0, _ncand = 0, _ncircle = 0, _nseed = 0;
     float _tgraph = 0, _tinfer = 0, _tfit = 0;
     // reused buffers
-    std::vector<float> _x, _escore, _nprob;
-    std::vector<int64_t> _eidx;
+    std::vector<float> _x, _escore, _nprob, _xc, _hcscore, _clscore;
+    std::vector<int64_t> _eidx, _hcidx;
   };
 
   GNNTrackFinder::GNNTrackFinder(const Parameters& conf) :
     art::EDProducer{conf},
-    _chTag(conf().chTag()),
+    _chTag(conf().chTag()), _ccTag(conf().ccTag()),
+    _minHCScore(conf().minHCScore()), _minHCSum(conf().minHCSum()), _useCaloT0(conf().useCaloT0()),
     _minNodeProb(conf().minNodeProb()), _minEdgeScore(conf().minEdgeScore()),
     _minHits(conf().minHits()), _minStrawHits(conf().minStrawHits()),
     _helicities(conf().helicities()), _unwrap(conf().unwrapFZ()), _dzSeg(conf().dzSegment()), _minSegSpan(conf().minSegSpan()),
@@ -130,6 +159,10 @@ namespace mu2e {
       throw cet::exception("GNNTrackFinder") << "MaxDeltaPhi needs an entry for each |Δplane| up to MaxDeltaPlane";
     ConfigFileLookupPolicy lookup;
     _gnn = std::make_unique<GNNInference>(lookup(conf().onnxFile()));
+    auto const& cw = conf().caloWindow();
+    _ccfg.dtOffset = cw.dtOffset(); _ccfg.dtA = cw.dtA(); _ccfg.dtB = cw.dtB(); _ccfg.dtLo = cw.dtLo(); _ccfg.dtHi = cw.dtHi();
+    _ccfg.maxDPhi = cw.maxDPhi(); _ccfg.maxDxy = cw.maxDxy(); _ccfg.minE = cw.minE();
+    if (_gnn->hasCalo()) consumes<CaloClusterCollection>(_ccTag);
     consumes<ComboHitCollection>(_chTag);
     produces<TimeClusterCollection>();
     produces<HelixSeedCollection>();
@@ -142,17 +175,20 @@ namespace mu2e {
       _tree->Branch("event", &_event); _tree->Branch("nhits", &_nhits); _tree->Branch("nedges", &_nedges);
       _tree->Branch("ncand", &_ncand); _tree->Branch("ncircle", &_ncircle); _tree->Branch("nseed", &_nseed);
       _tree->Branch("tgraph", &_tgraph); _tree->Branch("tinfer", &_tinfer); _tree->Branch("tfit", &_tfit);
+      _tree->Branch("ncl", &_ncl); _tree->Branch("nhc", &_nhc); _tree->Branch("ncalo", &_ncalo);
       _ctree = tfs->make<TTree>("cand", "GNNTrackFinder per-candidate helix fit status");
       _ctree->Branch("subrun", &_subrun); _ctree->Branch("event", &_event); _ctree->Branch("tc", &_ctc);
       _ctree->Branch("nch", &_cnch); _ctree->Branch("nsh", &_cnsh); _ctree->Branch("filled", &_cfilled);
       _ctree->Branch("circleOK", &_ccircle); _ctree->Branch("radius", &_cradius);
       _ctree->Branch("helixOK", &_chelok); _ctree->Branch("seed", &_cseed);
+      _ctree->Branch("cl", &_ccl); _ctree->Branch("clsum", &_cclsum);
     }
   }
 
   void GNNTrackFinder::beginRun(art::Run&) {
     GeomHandle<Calorimeter> cal;
-    _hfit.setCalorimeter(cal.get());
+    _calo = cal.get();
+    _hfit.setCalorimeter(_calo);
   }
 
   void GNNTrackFinder::produce(art::Event& event) {
@@ -173,8 +209,27 @@ namespace mu2e {
     gnnBuildEdges(chcol, _ecfg, _eidx);
     auto t1 = clock::now();
     size_t nclass = 0;
-    _gnn->run(_x, _eidx, _escore, _nprob, nclass);
+    art::Handle<CaloClusterCollection> ccH;
+    _ncl = _nhc = _ncalo = 0;
+    if (_gnn->hasCalo()) {
+      ccH = event.getHandle<CaloClusterCollection>(_ccTag);
+      _xc.clear();
+      if (ccH.isValid()) gnnClusterFeatures(*ccH, *_calo, _xc);
+      gnnBuildHCEdges(chcol, _xc, _ccfg, _hcidx);
+      _ncl = _xc.size() / kGNNClusterFeatures; _nhc = _hcidx.size() / 2;
+      t1 = clock::now();
+      _gnn->run(_x, _eidx, _xc, _hcidx, _escore, _nprob, nclass, _hcscore, _clscore);
+    } else {
+      _gnn->run(_x, _eidx, _escore, _nprob, nclass);
+    }
     auto t2 = clock::now();
+    // hit -> (cluster, score) lists of the edges above MinCaloEdgeScore, for the candidates' cluster choice
+    std::vector<std::vector<std::pair<uint32_t, float>>> hitcl;
+    if (_nhc > 0) {
+      hitcl.resize(chcol.size());
+      for (int e = 0; e < _nhc; ++e)
+        if (_hcscore[e] >= _minHCScore) hitcl[_hcidx[e]].emplace_back(_hcidx[_nhc + e], _hcscore[e]);
+    }
     auto groups = gnnGroupHits(chcol.size(), _eidx, _escore, _nprob, nclass, _minNodeProb, _minEdgeScore, _minHits);
 
     // 2. per candidate: TimeCluster, helix fit, HelixSeed
@@ -200,6 +255,20 @@ namespace mu2e {
       tc._t0._t0 = tmean;
       tc._t0._t0err = std::sqrt(std::max(0.f, t2sum / n - tmean * tmean) / n);
       tc._pos = psum / n;
+      // calo cluster: largest summed hit-cluster score over the candidate's hits
+      _ccl = -1; _cclsum = 0;
+      CaloCluster const* cc = nullptr;
+      if (!hitcl.empty()) {
+        std::vector<float> sum(_ncl, 0.f);
+        for (auto i : g) for (auto const& [k, s] : hitcl[i]) sum[k] += s;
+        auto it = std::max_element(sum.begin(), sum.end());
+        if (it != sum.end() && *it >= _minHCSum) {
+          _ccl = it - sum.begin(); _cclsum = *it;
+          tc._caloCluster = art::Ptr<CaloCluster>(ccH, _ccl);
+          cc = &(*ccH)[_ccl];
+          ++_ncalo;
+        }
+      }
       tcs->push_back(tc);
       art::Ptr<TimeCluster> tcptr(tcpid, tcs->size() - 1, tcgetter);
       _ctc = tcs->size() - 1; _cnch = g.size(); _cnsh = tc._nsh;
@@ -241,7 +310,7 @@ namespace mu2e {
       }
       fillCand(1, 1, base._hseed._helix.radius(), hok, best != nullptr);
       if (!best) continue;
-      updateT0(*best);
+      updateT0(*best, _useCaloT0 ? cc : nullptr);
       fillGoodHits(*best);
       seeds->push_back(best->_hseed);
     }
@@ -291,12 +360,18 @@ namespace mu2e {
     return nsh >= int(_minStrawHits);
   }
 
-  // as RobustHelixFinder::updateT0 (calo cluster term omitted: GNN time clusters have none)
-  void GNNTrackFinder::updateT0(RobustHelixFinderData& hd) {
+  // as RobustHelixFinder::updateT0. The cluster is passed in: hseed.caloCluster() would dereference the
+  // TimeCluster Ptr, whose collection is not in the event yet.
+  void GNNTrackFinder::updateT0(RobustHelixFinderData& hd, CaloCluster const* cc) {
     const float pitch = hd._hseed.helix().pitch();
     double sw = 0, swt = 0, swt2 = 0;
-    const double w = std::pow(1.0 / _ttcalc.strawHitTimeErr(), 2);
     unsigned n = 0;
+    if (cc) {
+      const double cw = std::pow(1.0 / _ttcalc.caloClusterTimeErr(), 2);
+      const double t = _ttcalc.caloClusterTime(*cc, pitch);
+      sw += cw; swt += cw * t; swt2 += cw * t * t; ++n;
+    }
+    const double w = std::pow(1.0 / _ttcalc.strawHitTimeErr(), 2);
     for (auto const& hit : hd._chHitsToProcess) {
       if (hit._flag.hasAnyProperty(_outlier)) continue;
       const double t = _ttcalc.comboHitTime(hit, pitch);

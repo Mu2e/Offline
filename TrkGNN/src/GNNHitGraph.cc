@@ -1,6 +1,9 @@
 #include "Offline/TrkGNN/inc/GNNHitGraph.hh"
+#include "Offline/CalorimeterGeom/inc/Calorimeter.hh"
 
 #include "onnxruntime/onnxruntime_cxx_api.h"
+
+#include "cetlib_except/exception.h"
 
 #include <algorithm>
 #include <cmath>
@@ -56,6 +59,45 @@ namespace mu2e {
     edgeIndex.insert(edgeIndex.end(), dst.begin(), dst.end());
   }
 
+  void gnnClusterFeatures(CaloClusterCollection const& clusters, Calorimeter const& cal, std::vector<float>& xc) {
+    xc.resize(clusters.size() * kGNNClusterFeatures);
+    for (size_t i = 0; i < clusters.size(); ++i) {
+      auto const& cl = clusters[i];
+      const auto pos = cal.mu2eToTracker(cal.diskFFToMu2e(cl.diskID(), cl.cog3Vector()));  // as ComboHitDump
+      float* f = &xc[i * kGNNClusterFeatures];
+      f[0] = pos.x(); f[1] = pos.y(); f[2] = pos.z();
+      f[3] = cl.time(); f[4] = cl.timeErr(); f[5] = cl.energyDep(); f[6] = cl.energyDepErr();
+      f[7] = cl.size(); f[8] = cl.diskID();
+    }
+  }
+
+  void gnnBuildHCEdges(ComboHitCollection const& hits, std::vector<float> const& xc, GNNCaloConfig const& cfg,
+                       std::vector<int64_t>& hcIndex) {
+    const size_t nc = xc.size() / kGNNClusterFeatures;
+    std::vector<int64_t> h, c;
+    std::vector<float> cphi(nc);
+    for (size_t k = 0; k < nc; ++k) cphi[k] = std::atan2(xc[k * kGNNClusterFeatures + 1], xc[k * kGNNClusterFeatures]);
+    for (size_t i = 0; i < hits.size() && nc > 0; ++i) {
+      auto const& ch = hits[i];
+      const float hx = ch.pos().x(), hy = ch.pos().y(), hz = ch.pos().z(), ht = ch.correctedTime();
+      const float hphi = std::atan2(hy, hx);
+      for (size_t k = 0; k < nc; ++k) {
+        const float* f = &xc[k * kGNNClusterFeatures];
+        if (!(f[5] > cfg.minE)) continue;
+        const float dz = f[2] - hz;
+        const float res = (f[3] - cfg.dtOffset - ht) - (cfg.dtA + cfg.dtB * dz / 1000.f);
+        if (res < cfg.dtLo || res > cfg.dtHi) continue;
+        if (std::fabs(std::remainder(hphi - cphi[k], float(2 * M_PI))) > cfg.maxDPhi) continue;
+        if (std::hypot(hx - f[0], hy - f[1]) > cfg.maxDxy) continue;
+        h.push_back(i); c.push_back(k);
+      }
+    }
+    hcIndex.clear();
+    hcIndex.reserve(2 * h.size());
+    hcIndex.insert(hcIndex.end(), h.begin(), h.end());
+    hcIndex.insert(hcIndex.end(), c.begin(), c.end());
+  }
+
   GNNInference::GNNInference(std::string const& onnxFile) :
     _env(std::make_unique<Ort::Env>(ORT_LOGGING_LEVEL_WARNING, "GNNTrackFinder")) {
     Ort::SessionOptions so;
@@ -64,6 +106,11 @@ namespace mu2e {
     so.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
     _session = std::make_unique<Ort::Session>(*_env, onnxFile.c_str(), so);
     _mem = std::make_unique<Ort::MemoryInfo>(Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault));
+    const size_t nin = _session->GetInputCount(), nout = _session->GetOutputCount();
+    if (nin == 4 && nout == 4) _calo = true;
+    else if (nin != 2 || nout != 2)
+      throw cet::exception("GNNInference") << onnxFile << ": expected 2 inputs/2 outputs (hits) or 4/4 (hits + calo), got "
+                                           << nin << "/" << nout;
   }
 
   GNNInference::~GNNInference() = default;
@@ -86,6 +133,41 @@ namespace mu2e {
     nclass = shape.size() == 2 ? shape[1] : 0;
     const float* np = out[1].GetTensorData<float>();
     nodeProb.assign(np, np + nn * nclass);
+  }
+
+  void GNNInference::run(std::vector<float>& x, std::vector<int64_t>& edgeIndex, std::vector<float>& xc,
+                         std::vector<int64_t>& hcIndex, std::vector<float>& edgeScore, std::vector<float>& nodeProb,
+                         size_t& nclass, std::vector<float>& hcScore, std::vector<float>& clScore) {
+    if (!_calo) throw cet::exception("GNNInference") << "calo inputs given to a hit-only model";
+    const int64_t nn = x.size() / kGNNNodeFeatures, ne = edgeIndex.size() / 2;
+    const int64_t nc = xc.size() / kGNNClusterFeatures, nh = hcIndex.size() / 2;
+    edgeScore.clear(); nodeProb.clear(); hcScore.clear(); clScore.clear(); nclass = 0;
+    if (nn == 0) return;
+    // ORT wants a non-null data pointer even for empty tensors
+    static float fdummy = 0;
+    static int64_t idummy = 0;
+    float* xcp = nc > 0 ? xc.data() : &fdummy;
+    int64_t* hcp = nh > 0 ? hcIndex.data() : &idummy;
+    int64_t* eip = ne > 0 ? edgeIndex.data() : &idummy;
+    std::vector<int64_t> sx{nn, int64_t(kGNNNodeFeatures)}, se{2, ne}, sc{nc, int64_t(kGNNClusterFeatures)}, sh{2, nh};
+    std::vector<Ort::Value> in;
+    in.push_back(Ort::Value::CreateTensor<float>(*_mem, x.data(), x.size(), sx.data(), 2));
+    in.push_back(Ort::Value::CreateTensor<int64_t>(*_mem, eip, edgeIndex.size(), se.data(), 2));
+    in.push_back(Ort::Value::CreateTensor<float>(*_mem, xcp, xc.size(), sc.data(), 2));
+    in.push_back(Ort::Value::CreateTensor<int64_t>(*_mem, hcp, hcIndex.size(), sh.data(), 2));
+    const char* inames[] = {"x", "edge_index", "xc", "hc_index"};
+    const char* onames[] = {"edge_score", "node_prob", "hc_score", "cl_score"};
+    auto out = _session->Run(Ort::RunOptions{nullptr}, inames, in.data(), 4, onames, 4);
+    const float* es = out[0].GetTensorData<float>();
+    edgeScore.assign(es, es + ne);
+    auto shape = out[1].GetTensorTypeAndShapeInfo().GetShape();
+    nclass = shape.size() == 2 ? shape[1] : 0;
+    const float* np = out[1].GetTensorData<float>();
+    nodeProb.assign(np, np + nn * nclass);
+    const float* hs = out[2].GetTensorData<float>();
+    hcScore.assign(hs, hs + nh);
+    const float* cs = out[3].GetTensorData<float>();
+    clScore.assign(cs, cs + nc);
   }
 
   std::vector<std::vector<uint16_t>> gnnGroupHits(size_t nhits, std::vector<int64_t> const& edgeIndex,

@@ -12,6 +12,8 @@ rootlibs = env['ROOTLIBS']
 mainlib = helper.make_mainlib([
   'mu2e_RecoDataProducts',
   'mu2e_DataProducts',
+  'mu2e_CalorimeterGeom',
+  'cetlib_except',
   'onnxruntime',
   rootlibs,
 ])
