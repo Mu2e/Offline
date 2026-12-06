@@ -139,7 +139,7 @@ BEGIN_PROLOG
       singlePEWaveformPrecision    : 0.5    //0.5 ns
       singlePEWaveformStretchFactor: 0.974  //stretches the width of the waveform to agree with data
       singlePEWaveformScaleFactor  : 1.146  //scales the height to allow reusing previous photon yields and area calibration constants
-      singlePEWaveformMaxTime      : 4000   //4000 ns for long undershoot
+      singlePEWaveformEndTime      : 4000   //4000 ns for long undershoot
       singlePEReferenceCharge      : 2.652e-13  //2.652e-13 C charge which was used to generate the above 1PE waveform
                                                 //capacitance of one pixel (8.84e-14F) * overvoltage (3.0V)
                                                 //the overvoltage is tied to the 1PE waveform referenced above, not the actual overvoltage used by the SiPMChargeGenerator
