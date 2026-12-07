@@ -245,7 +245,8 @@ namespace mu2e
 
         //find the TDC time when the first charge occurs (adjusted for this FEB)
         double firstChargeTime=thisChargeCluster.front().first;
-        firstChargeTime-=1.0*CRVDigitizationPeriod;  //start somewhere before the first charge
+        firstChargeTime-=3.0*CRVDigitizationPeriod;  //start somewhere before the first charge
+                                                     //FEB starts waveforms 2 samples before the trigger (i.e. reaching the threshold)
         double TDCstartTime=ceil((firstChargeTime-TDC0time)/CRVDigitizationPeriod) * CRVDigitizationPeriod + TDC0time;
 
         //first create the full waveform

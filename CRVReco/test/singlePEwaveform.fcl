@@ -42,26 +42,23 @@ physics:
   end_paths :     [ EndPath ]
 }
 
+
 # Undershoot parameterization for CrvAverageSinglePEWaveform
 #
 # undershootTimes: times in ns after the pulse peak
 # undershootValues: waveform below the pedestal as a fraction of the 1PE peak height
 #
-# The shape comes from the CRV waveform plots in docdb 34578
-#      time after peak [ns]:  85    110   135   160   200   then exponential recovery
-#      fraction of minimum:   0.58  0.82  0.92  0.96  1.00  exp(-(t-200 ns)/1000 ns)   (0.72 at 560 ns, 0.49 at 960 ns, 0.32 at 1340 ns)
-#    (onset read from 5 traces, recovery from all 8; tau = 1000 ns, single traces 870...1130 ns)
-#
-# The depth comes from zero net area: the undershoot is caused by the AC coupling of the electronics, which transmits no DC,
-# so the integral of the complete single PE waveform must be zero, i.e. undershoot area = positive pulse area.
-# With the shape above this requires a minimum of 2.87 % of the 1PE peak.
-#
-# These undershoot points are written after the measured part of the waveform (which ends ~93 ns after the peak).
-# After 3000 ns, the undershoot is assumed to increase linearly to 0 until 4000 ns.
+# The shape comes from averaged dark counts found in data measured at the wideband test stand
+# ntd.mu2e.CRV_wideband_cosmics.CRVWB-000-012-000.001722_000.root
+# These waveforms show the same features as KPP data (ring ~9.7 % of the 1PE peak at ~50 ns, 1PE width beta 10.7 ns, slow onset).
+# - 110 ... 1400 ns: measured values (average over +-5 ns, from 300 ns on over +-25 ns; statistical errors < 0.01 % of the peak)
+# - 1600 ... 3000 ns: exponential extrapolation with the decay time measured at 1000-1400 ns (636 ns)
+# - 3000 ... 4000 ns: linear to 0
 
-physics.analyzers.CrvAverageSinglePEWaveform.undershootTimes  : [ 110, 135, 160, 200, 400, 600, 800, 1000, 1300, 1600, 2000, 2500, 3000 ] #times after the single PE peak
-physics.analyzers.CrvAverageSinglePEWaveform.undershootValues : [ -0.02353, -0.02640, -0.02755, -0.02870, -0.02350, -0.01924, -0.01575, -0.01290, -0.00955, -0.00708, -0.00474, -0.00288, -0.00175 ] #fraction of the single PE peak height that sits below the pedestal
+physics.analyzers.CrvAverageSinglePEWaveform.undershootTimes  : [ 110, 120, 130, 140, 150, 160, 175, 200, 225, 250, 300, 350, 400, 500, 600, 700, 800, 900, 1000, 1100, 1200, 1300, 1400, 1600, 2000, 2500, 3000 ] #times after the single PE peak
+physics.analyzers.CrvAverageSinglePEWaveform.undershootValues : [ -0.01267, -0.01663, -0.02048, -0.02270, -0.02383, -0.02462, -0.02541, -0.02633, -0.02622, -0.02585, -0.02475, -0.02351, -0.02230, -0.01890, -0.01711, -0.01513, -0.01331, -0.01195, -0.01154, -0.01004, -0.00891, -0.00746, -0.00615, -0.00449, -0.00239, -0.00109, -0.00050 ] #fraction of the single PE peak height that sits below the pedestal
 physics.analyzers.CrvAverageSinglePEWaveform.undershootEnd    : 4000   #absolute time in the single PE waveform file
+
 
 services.TFileService.fileName     : "singlePEWaveform.root"
 services.GeometryService.inputFile : "Offline/Mu2eG4/geom/geom_common_extracted.txt"

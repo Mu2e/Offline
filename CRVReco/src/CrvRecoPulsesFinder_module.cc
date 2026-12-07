@@ -64,12 +64,12 @@ namespace mu2e
       fhicl::Atom<float>  maxAdjustedPedestalDifference{Name("maxAdjustedPedestalDifference"), Comment("maximum difference between adjusted pedestal and DB pedestal"),  10000};
       fhicl::Atom<size_t> maxPulseLength{Name("maxPulseLength"), Comment("maximum pulse length for waveform to be considered"),  10000};
       fhicl::Atom<bool>   pedestalAdjustment{Name("pedestalAdjustment"), Comment("precision pedestal adjustment for dark counts"),  false};
-      fhicl::Atom<size_t> pedestalAdjustmentFirstPeakPos{Name("pedestalAdjustmentFirstPeakPos"), Comment("first allowed peak pos for precision pedestal adjustment for dark counts"), 2};
+      fhicl::Atom<size_t> pedestalAdjustmentFirstPeakPos{Name("pedestalAdjustmentFirstPeakPos"), Comment("first allowed peak pos for precision pedestal adjustment for dark counts"), 3};
       fhicl::Atom<size_t> pedestalAdjustmentLastPeakPos{Name("pedestalAdjustmentLastPeakPos"), Comment("last allowed peak pos for precision pedestal adjustment for dark counts"), 3};
       fhicl::Atom<bool>   usePedestalAdjustmentSample10{Name("usePedestalAdjustmentSample10"), Comment("use sample 10 for pedestal adjustment for precision pedestal adjustment for dark counts"), false};
       fhicl::Atom<bool>   usePedestalAdjustmentSample11{Name("usePedestalAdjustmentSample11"), Comment("use sample 11 for pedestal adjustment for precision pedestal adjustment for dark counts"), true};
-      fhicl::Atom<float>  pedestalAdjustmentFactorSample10{Name("pedestalAdjustmentFactorSample10"), Comment("pedestal adjustment factor for sample 10 for precision pedestal adjustment for dark counts"), 0.015};
-      fhicl::Atom<float>  pedestalAdjustmentFactorSample11{Name("pedestalAdjustmentFactorSample11"), Comment("pedestal adjustment factor for sample 11 for precision pedestal adjustment for dark counts"), 0.023};
+      fhicl::Atom<float>  pedestalAdjustmentFactorSample10{Name("pedestalAdjustmentFactorSample10"), Comment("pedestal adjustment factor for sample 10 for precision pedestal adjustment for dark counts"), 0.008};
+      fhicl::Atom<float>  pedestalAdjustmentFactorSample11{Name("pedestalAdjustmentFactorSample11"), Comment("pedestal adjustment factor for sample 11 for precision pedestal adjustment for dark counts"), 0.012};
       fhicl::Atom<float>  pedestalAdjustmentMaxFluctuation{Name("pedestalAdjustmentMaxFluctuation"), Comment("maximum pedestal fluctuation for precision pedestal adjustment for dark counts"), 5};
 
       fhicl::Atom<float> pedestalOffset{Name("pedestalOffset"), Comment("offset added to pedestal"), 0};

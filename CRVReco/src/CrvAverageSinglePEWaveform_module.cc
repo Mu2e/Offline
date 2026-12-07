@@ -60,7 +60,7 @@ namespace mu2e
       fhicl::Atom<float>  singlePEWaveformPrecision{Name("singlePEWaveformPrecision"), Comment("time step of the waveform [ns]"), 0.5};
       fhicl::Atom<float>  peakTime{Name("peakTime"), Comment("time of the peak after the avalanche [ns]"), 23.81};  //as previous waveform, MC times unchanged
       fhicl::Atom<float>  peakVoltage{Name("peakVoltage"), Comment("peak voltage [V]"), 4.991e-3};  //as previous waveform, MC heights unchanged
-      fhicl::Atom<float>  measuredRange{Name("measuredRange"), Comment("waveform is taken from data up to this time after the fitted pulse time [ns]"), 94.0};
+      fhicl::Atom<float>  measuredRange{Name("measuredRange"), Comment("waveform is taken from data up to this time after the fitted pulse time [ns]"), 88.0};
       fhicl::Atom<float>  baselineStart{Name("baselineStart"), Comment("start of the baseline region relative to the fitted pulse time [ns]"), -35.0};
       fhicl::Atom<float>  baselineEnd{Name("baselineEnd"), Comment("end of the baseline region relative to the fitted pulse time [ns]"), -25.0};
       fhicl::Atom<float>  peakFitHalfWidth{Name("peakFitHalfWidth"), Comment("half width of the Gaussian fit that finds the peak of the average [ns]"), 3.0};
@@ -146,14 +146,15 @@ namespace mu2e
       throw cet::exception("CrvAverageSinglePEWaveform")<<"undershootTimes and undershootValues need to have the same size.\n";
     if(_baselineStart>=_baselineEnd)
       throw cet::exception("CrvAverageSinglePEWaveform")<<"baselineStart needs to be before baselineEnd.\n";
+
     //two time axes are used in this module.
     //(1) time relative to the fitted pulse time (from MakeCrvRecoPulses):
     //    used by baselineStart, baselineEnd, and measuredRange.
     //(2) time in the singlePEwaveform file:
     //    starts at 0. the pulse shape in this file is moved in such a way that its peak is at _peakTime (defined in the fcl).
     //the combined shape of all all dark counts has its peak in time axis (1) at p.
-    //p is in the range of 0.6...1.1ns, and not exactly at 0 due to the following reasons.
-    //    - deviations of the pulse shape from Gumbel function
+    //p is around 1ns in (1), and not exactly at 0 due to the following reasons.
+    //    - tiny deviations of the average pulse shape from Gumbel function
     //    - large sampling time steps
     //    - jitter due to noise
     //time 0 in (2) corresponds to p - peakTime = 1ns - 24ns = -23ns in (1).
@@ -304,15 +305,15 @@ namespace mu2e
     //therefore, the waveform file start is 0ns in (2) and -23ns in (1).
     //
     //the end of the waveform is at _measuredRange after the fitted pulse time,
-    //i.e. at _measuredRange +94ns in (1) corresponding to 94ns+23ns=117ns in (2)
+    //i.e. at _measuredRange of +88ns in (1) corresponding to 88ns+23ns=111ns in (2)
     //
     //_baselineStart + peakOffset*_precision is the peak time p in (1) = 1ns
     //
     //    _baselineStart      file start       fitted pulse   average pulse shape                     end of waveform
     //    (=grid start)                                peak   peak
-    //       bin0                bin24                bin70  bin72                                        bin258
-    //(1)     | -35ns              | -23ns              | 0ns  | +1ns                                       | +94ns
-    //(2)                          | 0ns                |23ns  |+24ns                                       |+117ns
+    //       bin0                bin24                bin70  bin72                                        bin246
+    //(1)     | -35ns              | -23ns              | 0ns  | +1ns                                       | +88ns
+    //(2)                          | 0ns                |23ns  |+24ns                                       |+111ns
     //
     //        |<-----------peakOffset*_precision-------------->|
     //                           bin24 is the firstBinNeeded

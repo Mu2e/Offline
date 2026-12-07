@@ -53,7 +53,7 @@ services.GeometryService.inputFile                             : "Offline/Mu2eG4
 physics.producers.EWMProducer.SpillType                        : 1 #onspill
 physics.producers.CrvPhotons.crvStepModuleLabels               : [] #no input steps
 physics.producers.CrvPhotons.crvStepProcessNames               : []
-physics.producers.CrvWaveforms.minVoltage                      : 0.00286  //2.86mV (corresponds to 0.5PE)
+physics.producers.CrvWaveforms.minVoltage                      : 0.00196  //1.96mV (corresponds to 4.5 ADC counts - reproducing real calibration runs)
 physics.producers.CrvRecoPulses.minPedestalDifference          : -3.0     //prevents smeared-out calibration plots for some channels
 physics.producers.CrvRecoPulses.maxPedestalDifference          :  3.0     //prevents smeared-out calibration plots for some channels
 physics.producers.CrvRecoPulses.minAdjustedPedestalDifference  : -10000.0
