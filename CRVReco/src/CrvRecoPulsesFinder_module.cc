@@ -28,16 +28,20 @@
 #include "art/Framework/Services/Registry/ServiceHandle.h"
 
 #include "canvas/Persistency/Common/Ptr.h"
+#include "canvas/Persistency/Provenance/ProcessHistory.h"
 #include "art/Framework/Core/EDProducer.h"
 #include "art/Framework/Principal/Event.h"
 #include "art/Framework/Principal/Handle.h"
 #include "art/Framework/Core/EDAnalyzer.h"
+#include "fhiclcpp/ParameterSet.h"
 #include "fhiclcpp/types/Atom.h"
 #include "fhiclcpp/types/Table.h"
+#include "messagefacility/MessageLogger/MessageLogger.h"
 #include "CLHEP/Units/GlobalSystemOfUnits.h"
 
 #include <string>
 #include <numeric>
+#include <regex>
 
 #include <TMath.h>
 
@@ -61,18 +65,18 @@ namespace mu2e
       fhicl::Atom<float>  maxAdjustedPedestalDifference{Name("maxAdjustedPedestalDifference"), Comment("maximum difference between adjusted pedestal and DB pedestal"),  10000};
       fhicl::Atom<size_t> maxPulseLength{Name("maxPulseLength"), Comment("maximum pulse length for waveform to be considered"),  10000};
       fhicl::Atom<bool>   pedestalAdjustment{Name("pedestalAdjustment"), Comment("precision pedestal adjustment for dark counts"),  false};
-      fhicl::Atom<size_t> pedestalAdjustmentFirstPeakPos{Name("pedestalAdjustmentFirstPeakPos"), Comment("first allowed peak pos for precision pedestal adjustment for dark counts"), 2};
+      fhicl::Atom<size_t> pedestalAdjustmentFirstPeakPos{Name("pedestalAdjustmentFirstPeakPos"), Comment("first allowed peak pos for precision pedestal adjustment for dark counts"), 3};
       fhicl::Atom<size_t> pedestalAdjustmentLastPeakPos{Name("pedestalAdjustmentLastPeakPos"), Comment("last allowed peak pos for precision pedestal adjustment for dark counts"), 3};
       fhicl::Atom<bool>   usePedestalAdjustmentSample10{Name("usePedestalAdjustmentSample10"), Comment("use sample 10 for pedestal adjustment for precision pedestal adjustment for dark counts"), false};
       fhicl::Atom<bool>   usePedestalAdjustmentSample11{Name("usePedestalAdjustmentSample11"), Comment("use sample 11 for pedestal adjustment for precision pedestal adjustment for dark counts"), true};
-      fhicl::Atom<float>  pedestalAdjustmentFactorSample10{Name("pedestalAdjustmentFactorSample10"), Comment("pedestal adjustment factor for sample 10 for precision pedestal adjustment for dark counts"), 0.015};
-      fhicl::Atom<float>  pedestalAdjustmentFactorSample11{Name("pedestalAdjustmentFactorSample11"), Comment("pedestal adjustment factor for sample 11 for precision pedestal adjustment for dark counts"), 0.023};
+      fhicl::Atom<float>  pedestalAdjustmentFactorSample10{Name("pedestalAdjustmentFactorSample10"), Comment("pedestal adjustment factor for sample 10 for precision pedestal adjustment for dark counts"), 0.008};  //found from calibration run 124767 - reproduced in singlePEwaveform_v4
+      fhicl::Atom<float>  pedestalAdjustmentFactorSample11{Name("pedestalAdjustmentFactorSample11"), Comment("pedestal adjustment factor for sample 11 for precision pedestal adjustment for dark counts"), 0.012};  //found from calibration run 124767 - reproduced in singlePEwaveform_v4
       fhicl::Atom<float>  pedestalAdjustmentMaxFluctuation{Name("pedestalAdjustmentMaxFluctuation"), Comment("maximum pedestal fluctuation for precision pedestal adjustment for dark counts"), 5};
 
       fhicl::Atom<float> pedestalOffset{Name("pedestalOffset"), Comment("offset added to pedestal"), 0};
       fhicl::Atom<float> pedestalUndershootThreshold{Name("pedestalUndershootThreshold"), Comment("if 1st ADC sample is below DB pedestal by this threshold value, use 1st ADC sample as pedestal. E.g. -10000 forces it to always use the 1st ADC sample.")};  //6.0
       fhicl::Atom<float> minADCdifference{Name("minADCdifference"), Comment("minimum ADC difference above pedestal to be considered for reconstruction")};  //40
-      fhicl::Atom<float> defaultBeta{Name("defaultBeta"), Comment("initialization value for fit and default value for invalid fits (regular pulses: 19.0ns, dark counts for calibration: 12.0ns)")};
+      fhicl::Atom<float> defaultBeta{Name("defaultBeta"), Comment("initialization value for fit and default value for invalid fits (regular pulses: 15.0ns, dark counts for calibration: 10.0ns)")};
       fhicl::Atom<float> minBeta{Name("minBeta"), Comment("smallest accepted beta for valid fit [ns]")};  //5.0ns
       fhicl::Atom<float> maxBeta{Name("maxBeta"), Comment("largest accepted beta for valid fit [ns]")}; //50.0ns
       fhicl::Atom<float> maxTimeDifference{Name("maxTimeDifference"), Comment("largest accepted difference between time of largest ADC value and fitted peak [ns]")}; //20.0ns
@@ -86,7 +90,7 @@ namespace mu2e
       fhicl::Atom<bool> useTimeOffsetDB{Name("useTimeOffsetDB"), Comment("apply time offsets from the DB")}; //true
       fhicl::Atom<float> timeOffsetScale{Name("timeOffsetScale"), Comment("scale factor for time offsets from database (use 1.0, if measured values)")}; //1.0
       fhicl::Atom<bool> ignoreChannels{Name("ignoreChannels"), Comment("ignore channels that have status 2 (bit 1) in CRVstatus DB")}; //true
-      fhicl::Atom<bool> removeRingingArtifacts{Name("removeRingingArtifacts"), Comment("remove ringing artifacts caused by AFE's LPF"), false}; //must be false for simulation
+      fhicl::Atom<bool> removeRingingArtifacts{Name("removeRingingArtifacts"), Comment("remove ringing artifacts caused by AFE's LPF"), true};
       fhicl::Atom<float> ringingArtifactParam0{Name("ringingArtifactParam0"), Comment("parameter 0 (height scale) of ringing artifacts"), 0.0684};
       fhicl::Atom<float> ringingArtifactParam1{Name("ringingArtifactParam1"), Comment("parameter 1 (time shift) of ringing artifacts"), 51.1}; //ns
       fhicl::Atom<float> ringingArtifactParam2{Name("ringingArtifactParam2"), Comment("parameter 2 (beta scale) of ringing artifacts"), 0.75};
@@ -102,6 +106,7 @@ namespace mu2e
     void beginJob() override;
     void beginRun(art::Run &run) override;
     void endJob() override;
+    void checkMCwaveform(const art::Event &event); //see comment at the function definition
 
     private:
     boost::shared_ptr<mu2eCrv::MakeCrvRecoPulses> _makeCrvRecoPulses;
@@ -125,6 +130,9 @@ namespace mu2e
     float _timeOffsetScale;
 
     bool  _ignoreChannels;
+
+    bool                  _removeRingingArtifacts;
+    art::ProcessHistoryID _lastProcessHistoryID;
 
     float _reflectedPulseMaxPulseHeightRatio;
     float _reflectedPulseMinTimeDifference;
@@ -160,6 +168,7 @@ namespace mu2e
     _useTimeOffsetDB(conf().useTimeOffsetDB()),
     _timeOffsetScale(conf().timeOffsetScale()),
     _ignoreChannels(conf().ignoreChannels()),
+    _removeRingingArtifacts(conf().removeRingingArtifacts()),
     _reflectedPulseMaxPulseHeightRatio(conf().reflectedPulseMaxPulseHeightRatio()),
     _reflectedPulseMinTimeDifference(conf().reflectedPulseMinTimeDifference()),
     _reflectedPulseMaxTimeDifference(conf().reflectedPulseMaxTimeDifference())
@@ -216,6 +225,9 @@ namespace mu2e
 
     art::Handle<CrvDigiCollection> crvDigiCollection;
     event.getByLabel(_crvDigiModuleLabel,(_NZSdata?"NZS":""),crvDigiCollection);
+
+    //check if the simulated waveform was produced without ringing
+    if(_removeRingingArtifacts && !event.isRealData() && event.processHistoryID()!=_lastProcessHistoryID) checkMCwaveform(event);
 
     auto const& calib = _calib.get(event.id());
     auto const& sipmStatus = _sipmStatus.get(event.id());
@@ -374,6 +386,71 @@ namespace mu2e
     event.put(std::move(crvRecoPulseCollection),(_NZSdata?"NZS":""));
   } // end produce
 
+  //older MC waveforms were produced without ringing
+  //the ringing artifacts must not be subtracted for these waveforms, i.e. removeRingingArtifacts must be set to false
+  //this function will be called if removeRingingArtifacts was set to true and will throw, if it sees such a mismatch
+  void CrvRecoPulsesFinder::checkMCwaveform(const art::Event &event)
+  {
+    _lastProcessHistoryID = event.processHistoryID();
+
+    //find the most recent process which ran a CrvWaveformsGenerator, and its single PE waveform file
+    std::string processName, moduleLabel, waveformFileName;
+    for(auto iter=event.processHistory().rbegin(); iter!=event.processHistory().rend() && waveformFileName.empty(); ++iter)
+    {
+      auto pset = event.getProcessParameterSet(iter->processName());
+      if(!pset) continue;
+      auto producers = pset->get_if_present<fhicl::ParameterSet>("physics.producers");
+      if(!producers) continue;
+      for(const auto &label : producers->get_pset_names())
+      {
+        auto moduleType = producers->get_if_present<std::string>(label+".module_type");
+        if(!moduleType || *moduleType!="CrvWaveformsGenerator") continue;
+        auto fileName = producers->get_if_present<std::string>(label+".singlePEWaveformFileName");
+        if(!fileName) continue;
+        processName = iter->processName();
+        moduleLabel = label;
+        waveformFileName = *fileName;
+        break;
+      }
+    }
+
+    if(waveformFileName.empty())
+    {
+      mf::LogWarning("CrvRecoPulseFinder")<<"No CrvWaveformGenerator found in the process history of the event.\n"
+                                          <<"Therefore, there is no information, if the waveforms were produced with ringing.\n"
+                                          <<"Setting removeRingingArtifacts to false\n";
+      _makeCrvRecoPulses->UpdateRingingArtifactRemovalOption(false);
+      return;
+    }
+
+    //AFE's LPF ringing included in single PE waveform file: singlePEWaveform_v4.txt and newer
+    //no ringing included in single PE waveform file: singlePEWaveform.txt, singlePEWaveform_v2.txt, singlePEWaveform_v3.txt
+    int version=-1;
+    std::smatch match;
+    if(std::regex_search(waveformFileName, match, std::regex("singlePEWaveform_v([0-9]+)\\.txt$"))) version=std::stoi(match[1]);
+    else if(std::regex_search(waveformFileName, std::regex("singlePEWaveform\\.txt$"))) version=1;
+
+
+    std::string source = processName+":"+moduleLabel+" used "+waveformFileName;
+    if(version<0)
+    {
+      mf::LogWarning("CrvRecoPulseFinder")<<"Unknown single PE waveform was used for this event.\n"
+                                          <<"Therefore, there is no information, if the waveforms were produced with ringing.\n"
+                                          <<"Setting removeRingingArtifacts to false\n";
+      _makeCrvRecoPulses->UpdateRingingArtifactRemovalOption(false);
+      return;
+    }
+    if(version<4)
+    {
+      mf::LogWarning("CrvRecoPulseFinder")<<"Single PE waveform with older version "<<version<<" was used for this event.\n"
+                                          <<"The waveforms were produced without ringing.\n"
+                                          <<"Setting removeRingingArtifacts to false\n";
+      _makeCrvRecoPulses->UpdateRingingArtifactRemovalOption(false);
+      return;
+    }
+
+    _makeCrvRecoPulses->UpdateRingingArtifactRemovalOption(true);
+  }
 } // end namespace mu2e
 
 using mu2e::CrvRecoPulsesFinder;
