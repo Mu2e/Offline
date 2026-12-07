@@ -802,7 +802,7 @@ namespace mu2e {
       auto utres = numunbiased ? numunbiased->uresids_[Mu2eKinKal::tresid] : strawhit->residual(Mu2eKinKal::tresid);
       auto ulres = numunbiased ? numunbiased->uresids_[Mu2eKinKal::lresid] : strawhit->residual(Mu2eKinKal::lresid);
       auto utpdata = numunbiased ? numunbiased->utpdata_ : strawhit->unbiasedClosestApproach().tpData();
-      auto whstate = numunbiased ? numunbiased->uwhstate_ : strawhit->hitState(); // when numerical store unbiased hit state, should store separately TODO
+      auto uwhstate = numunbiased ? numunbiased->uwhstate_ : strawhit->hitState(); // when numerical store unbiased hit state, should store separately TODO
       kseed._hits.emplace_back(strawhit->strawHitIndex(),strawhit->hit(),
           strawhit->closestApproach().tpData(),
           utpdata,
@@ -811,13 +811,14 @@ namespace mu2e {
           strawhit->refResidual(Mu2eKinKal::dresid),
           strawhit->refResidual(Mu2eKinKal::lresid),
           strawhit->fillDriftInfo(strawhit->closestApproach()),
-          whstate,
+          strawhit->hitState(),
           strawhit->straw());
       if (saveHitCalib_){
         kseed._hitcalibs.emplace_back(nominalTracker,strawhit->strawId(),
             strawhit->refResidual(Mu2eKinKal::dresid),
             strawhit->refResidual(Mu2eKinKal::lresid),
             strawhit->dRdX(Mu2eKinKal::dresid),
+            uwhstate,
             strawhit->closestApproach().tpData());
       }
     }
@@ -1065,6 +1066,7 @@ namespace mu2e {
         KKStrawHitUnbiased unbiased;
         unbiased.utpdata_ = ushit->closestApproach().tpData();
         unbiased.uwhstate_ = ushit->hitState();
+        unbiased.uwhstate_.flag_.merge(KKSHFlag::numuresid);
         // with the hit excluded, its residuals WRT the reference are the unbiased residuals
         for(size_t ires=0; ires < unbiased.uresids_.size(); ++ires)
           unbiased.uresids_[ires] = ushit->residual(ires);

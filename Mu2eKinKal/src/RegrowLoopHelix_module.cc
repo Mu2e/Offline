@@ -200,8 +200,8 @@ namespace mu2e {
         << " without upstream extrapolation the fit never reaches the stopping target" << endl;
     if(settings().unbiasSettings()){
       uconfig_ = Mu2eKinKal::makeConfig(*settings().unbiasSettings());
-      if(uconfig_.schedule().size() == 0)
-        throw cet::exception("RECO")<<"mu2e::RegrowLoopHelix: UnbiasSettings requires a non-empty schedule" << endl;
+      if(uconfig_.schedule().size() <= 1)
+        throw cet::exception("RECO")<<"mu2e::RegrowLoopHelix: UnbiasSettings requires a non-empty schedule with at least two iterations" << endl;
     }
     if( fillMCAssns_){
       consumes<KalSeedMCAssns>(ksmca_T_);

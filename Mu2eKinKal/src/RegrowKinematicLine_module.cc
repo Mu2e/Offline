@@ -169,8 +169,8 @@ namespace mu2e {
     if(extrap_) extrap_->checkConfig(config_);
     if(settings().unbiasSettings()){
       uconfig_ = Mu2eKinKal::makeConfig(*settings().unbiasSettings());
-      if(uconfig_.schedule().size() == 0)
-        throw cet::exception("RECO")<<"mu2e::RegrowKinematicLine: UnbiasSettings requires a non-empty schedule" << endl;
+      if(uconfig_.schedule().size() <= 1)
+        throw cet::exception("RECO")<<"mu2e::RegrowKinematicLine: UnbiasSettings requires a non-empty schedule with at least two iterations" << endl;
     }
     if( fillMCAssns_){
       consumes<KalSeedMCAssns>(ksmca_T_);

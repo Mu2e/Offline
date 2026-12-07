@@ -236,8 +236,8 @@ namespace mu2e {
       }
       if(settings().unbiasSettings()){
         uconfig_ = Mu2eKinKal::makeConfig(*settings().unbiasSettings());
-        if(uconfig_.schedule().size() == 0)
-          throw cet::exception("RECO")<<"mu2e::LoopHelixFit: UnbiasSettings requires a non-empty schedule" << endl;
+        if(uconfig_.schedule().size() <= 1)
+          throw cet::exception("RECO")<<"mu2e::LoopHelixFit: UnbiasSettings requires a non-empty schedule with at least two iterations" << endl;
       }
       // setup extrapolation
       if(settings().extrapSettings())extrap_ = make_unique<KKExtrap>(*settings().extrapSettings());

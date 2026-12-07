@@ -19,7 +19,8 @@ namespace mu2e {
       longval=9, // if set, use time division to constrain longitudinal position
       annprob=15, // if set, interpret sign ANN probabilistically
       added=20, // record if the hit was added (otherwise original)
-      goodudresid=21, goodutresid, goodulresid // status of unbiased residual calculation
+      goodudresid=21, goodutresid, goodulresid, // status of unbiased residual calculation
+      numuresid=24
     };
     // functions needed for the BitMap template
     static std::string const& typeName();

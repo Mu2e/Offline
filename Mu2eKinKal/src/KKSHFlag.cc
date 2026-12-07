@@ -26,6 +26,7 @@ namespace mu2e {
       bitnames[std::string("GoodUDResid")]          = bit_to_mask(goodudresid);
       bitnames[std::string("GoodUTResid")]          = bit_to_mask(goodutresid);
       bitnames[std::string("GoodULResid")]          = bit_to_mask(goodulresid);
+      bitnames[std::string("NumUResid")]          = bit_to_mask(numuresid);
     }
     return bitnames;
   }
