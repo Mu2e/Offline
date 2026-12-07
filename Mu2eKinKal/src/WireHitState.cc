@@ -1,11 +1,11 @@
 #include "Offline/Mu2eKinKal/inc/WireHitState.hh"
 #include "cetlib_except/exception.h"
 namespace mu2e {
-  std::vector<std::string> WireHitState::StateNames_ = {"Inactive", "Unusable", "Inactive", "Left", "Null","Right"};
+  std::vector<std::string> WireHitState::StateNames_ = {"Excluded","Unusable","Inactive","Left", "Null","Right"};
   std::ostream& operator <<(std::ostream& ost, WireHitState const& whs) {
     ost << "WireHitState ";
     if(whs.frozen()) ost << " Frozen ";
-    ost << WireHitState::StateNames_[whs.state_+3];
+    ost << WireHitState::StateNames_[whs.state_-WireHitState::excluded];
     ost << " Flags "  << whs.flag_;
     ost << " algo " << StrawHitUpdaters::name(whs.algo_);
     return ost;

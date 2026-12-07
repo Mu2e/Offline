@@ -19,7 +19,7 @@ namespace mu2e {
   WireHitState PanelDiagSHU::wireHitState(WireHitState const& input, StrawId const& id) const {
     WireHitState whstate = input;
     // excluded is terminal: no updater (including this one) acts on non-usable hits after this
-    if(input.updateable(StrawHitUpdaters::PanelDiag)){
+    if(input.usable()){
       for(auto const& mask : masks_){
         if(mask.first.equal(id,mask.second)){
           whstate.state_ = WireHitState::excluded;
@@ -34,7 +34,7 @@ namespace mu2e {
   }
 
   std::string const& PanelDiagSHU::configDescription() {
-    static std::string descrip( "List of (StrawIdMask level, StrawId) to exclude, ie [[\"uniquepanel\",\"12_3\"],[\"plane\",\"20\"]], diag level");
+    static std::string descrip( "List of (StrawIdMask level, StrawId) to exclude, ie [[\"uniquepanel\",\"12_3\"],[\"plane\",\"20\"]], diag level. Must include in every schedule that can add hits");
     return descrip;
   }
 

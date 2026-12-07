@@ -3,6 +3,7 @@
 //
 // Diagnostic updater of StrawHits that excludes hits on a list of tracker elements from the fit.  Excluded hits
 // stay in the track (so their closest approach is updated and saved), but add no information to the fit.
+// Note that this updater  must be included in every schedule that can add hits (extension etc.)
 //
 #include "Offline/Mu2eKinKal/inc/WireHitState.hh"
 #include "Offline/Mu2eKinKal/inc/StrawHitUpdaters.hh"
