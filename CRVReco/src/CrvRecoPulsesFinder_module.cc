@@ -36,6 +36,7 @@
 #include "fhiclcpp/ParameterSet.h"
 #include "fhiclcpp/types/Atom.h"
 #include "fhiclcpp/types/Table.h"
+#include "messagefacility/MessageLogger/MessageLogger.h"
 #include "CLHEP/Units/GlobalSystemOfUnits.h"
 
 #include <string>
@@ -415,9 +416,10 @@ namespace mu2e
 
     if(waveformFileName.empty())
     {
-      throw cet::exception("CrvRecoPulseFinder")<<"No CrvWaveformGenerator found in the process history of the event.\n"
-                                                <<"Therefore, there is no information, if the waveforms were produced with ringing.\n"
-                                                <<"Set removeRingingArtifacts to false\n";
+      mf::LogWarning("CrvRecoPulseFinder")<<"No CrvWaveformGenerator found in the process history of the event.\n"
+                                          <<"Therefore, there is no information, if the waveforms were produced with ringing.\n"
+                                          <<"Setting removeRingingArtifacts to false\n";
+      _makeCrvRecoPulses->UpdateRingingArtifactRemovalOption(false);
       return;
     }
 
@@ -432,18 +434,22 @@ namespace mu2e
     std::string source = processName+":"+moduleLabel+" used "+waveformFileName;
     if(version<0)
     {
-      throw cet::exception("CrvRecoPulseFinder")<<"Unknown single PE waveform was used for this event.\n"
-                                                <<"Therefore, there is no information, if the waveforms were produced with ringing.\n"
-                                                <<"Set removeRingingArtifacts to false\n";
+      mf::LogWarning("CrvRecoPulseFinder")<<"Unknown single PE waveform was used for this event.\n"
+                                          <<"Therefore, there is no information, if the waveforms were produced with ringing.\n"
+                                          <<"Setting removeRingingArtifacts to false\n";
+      _makeCrvRecoPulses->UpdateRingingArtifactRemovalOption(false);
       return;
     }
     if(version<4)
     {
-      throw cet::exception("CrvRecoPulseFinder")<<"Single PE waveform with older version "<<version<<" was used for this event.\n"
-                                                <<"The waveforms were produced without ringing.\n"
-                                                <<"Set removeRingingArtifacts to false\n";
+      mf::LogWarning("CrvRecoPulseFinder")<<"Single PE waveform with older version "<<version<<" was used for this event.\n"
+                                          <<"The waveforms were produced without ringing.\n"
+                                          <<"Setting removeRingingArtifacts to false\n";
+      _makeCrvRecoPulses->UpdateRingingArtifactRemovalOption(false);
       return;
     }
+
+    _makeCrvRecoPulses->UpdateRingingArtifactRemovalOption(true);
   }
 } // end namespace mu2e
 

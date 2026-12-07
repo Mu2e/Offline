@@ -32,6 +32,8 @@ class MakeCrvRecoPulses
   const std::vector<float>  &GetRingingArtifactHeights() const  {return _ringingArtifactHeights;}
   const std::vector<float>  &GetRingingArtifactBetas() const    {return _ringingArtifactBetas;}
 
+  void UpdateRingingArtifactRemovalOption(bool removeRingingArtifacts) {_removeRingingArtifacts=removeRingingArtifacts;}
+
   private:
   typedef std::array<double,3> Vec3;
 
