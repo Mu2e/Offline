@@ -30,7 +30,7 @@ namespace mu2e {
   {
 
     auto shellCone = pse.shellCone();
-    const double zmin = shellCone.originInMu2e().z() + pse.getExtraOffset() - 0.1;
+    const double zmin = shellCone.originInMu2e().z() + shellCone.halfLength() + pse.getExtraOffset();
 
     const CLHEP::Hep3Vector originInMu2e(ps.psEndRefPoint().x(),
                                          ps.psEndRefPoint().y(),

@@ -30,7 +30,6 @@
 #include "Offline/Mu2eG4/inc/nestTubs.hh"
 #include "Offline/Mu2eG4/inc/nestCons.hh"
 #include "Offline/Mu2eG4/inc/finishNesting.hh"
-#include "Offline/Mu2eG4/inc/constructTS.hh"
 
 #include "Offline/ProductionSolenoidGeom/inc/PSVacuum.hh"
 
@@ -45,8 +44,6 @@
 #include "Geant4/G4SDManager.hh"
 #include "Geant4/G4LogicalVolume.hh"
 #include "Geant4/G4Tubs.hh"
-#include "Geant4/G4Cons.hh"
-#include "Geant4/G4SubtractionSolid.hh"
 
 #include "cetlib_except/exception.h"
 #include "CLHEP/Units/SystemOfUnits.h"
@@ -320,33 +317,11 @@ namespace mu2e {
     // we may need to adjust it to make sure it conforms to the newer
     // drawings where the collimators enter the PS area
 
-
-
-    // lower Z is given by PSEnclosureShell higher Z
-    GeomHandle<PSEnclosure> pse;
-
-    CLHEP::Hep3Vector extraOffset(0.,0.,pse->getExtraOffset());
-    double psVacuumZMin= pse->shellCone().originInMu2e().z()  + pse->shellCone().halfLength() + extraOffset.z();
-
-    // upper Z is given by TS1UpstreamEndwall lower Z
-    GeomHandle<Beamline> bl;
-    TransportSolenoid const & ts  = bl->getTS();
-    StraightSection   const * strsec = ts.getTSVacuum<StraightSection>(TransportSolenoid::TSRegion::TS1);
-    double psVacuumZMax = strsec->getGlobal().z()-strsec->getHalfLength();
-    double psVacuumZHalfLength = (psVacuumZMax-psVacuumZMin)/2.0;
-    // get the other parameters from the original setting
+    // get the parameters from the original setting
     Tube const & psVacuumParams  = GeomHandle<PSVacuum>()->vacuum();
-    TubsParams const& baseParams = psVacuumParams.getTubsParams();
-    TubsParams psVacuumTubsParams(
-                                  baseParams.innerRadius(),
-                                  baseParams.outerRadius(),
-                                  psVacuumZHalfLength,
-                                  baseParams.phi0(),
-                                  baseParams.phiMax()
-                                  );
+    TubsParams const& psVacuumTubsParams = psVacuumParams.getTubsParams();
 
     CLHEP::Hep3Vector psVacuumOrigin = psVacuumParams.originInMu2e();
-    psVacuumOrigin.setZ((psVacuumZMin + psVacuumZMax) / 2.0);
     CLHEP::Hep3Vector posInParent = psVacuumOrigin - _hallOriginInMu2e;
 
     VolumeInfo psVacuumInfo("PSVacuum", posInParent, parent.centerInWorld);

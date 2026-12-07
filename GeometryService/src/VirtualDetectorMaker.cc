@@ -22,7 +22,6 @@
 #include "Offline/BeamlineGeom/inc/Beamline.hh"
 #include "Offline/BeamlineGeom/inc/Collimator_TS1.hh"
 #include "Offline/ProductionSolenoidGeom/inc/PSVacuum.hh"
-#include "Offline/ProductionSolenoidGeom/inc/PSEnclosure.hh"
 #include "Offline/DetectorSolenoidGeom/inc/DetectorSolenoid.hh"
 #include "Offline/ExtinctionMonitorFNAL/Geometry/inc/ExtMonFNALBuilding.hh"
 #include "Offline/ExtinctionMonitorFNAL/Geometry/inc/ExtMonFNAL.hh"
@@ -876,22 +875,10 @@ namespace mu2e {
            if (verbosityLevel > 0){
              std::cout << pbarTS1InPos.z() << " " << ts.getTSVacuum<StraightSection>(TransportSolenoid::TSRegion::TS1)->getHalfLength() << " " << pbarTS1InHalfLength << " " <<  pbarTS1InOffset << std::endl;
            }
-
-           StraightSection   const *strsec = ts.getTSVacuum<StraightSection>(TransportSolenoid::TSRegion::TS1);
-           pbarTS1InPos = strsec->getGlobal();
-           pbarTS1InPos.setZ( pbarTS1InPos.z() - strsec->getHalfLength() - pbarTS1InHalfLength + pbarTS1InOffset);
-
-           GeomHandle<PSEnclosure> pse;
-           Hep3Vector extraOffset(0.,0.,pse->getExtraOffset());
-           double psVacuumZMin= pse->shellCone().originInMu2e().z()  + pse->shellCone().halfLength() + extraOffset.z();
-           double psVacuumZMax = strsec->getGlobal().z()-strsec->getHalfLength();
-
-           Hep3Vector psVacuumOriginInMu2e = psVacuumParams.originInMu2e();
-           Hep3Vector psVacuumOrigin = psVacuumParams.originInMu2e();
-           psVacuumOrigin.setZ((psVacuumZMin + psVacuumZMax) / 2.0);
-           pbarTS1InPos = pbarTS1InPos - psVacuumOrigin;
-           parentCenterInMu2e = psVacuumOrigin;
-           windowLocIn = windowLocIn - psVacuumOrigin;
+           CLHEP::Hep3Vector psVacuumOriginInMu2e = psVacuumParams.originInMu2e();
+           pbarTS1InPos = pbarTS1InPos - psVacuumOriginInMu2e;
+           parentCenterInMu2e = psVacuumOriginInMu2e;
+           windowLocIn = windowLocIn - psVacuumOriginInMu2e;
          }
          CLHEP::Hep3Vector posPSPbarIn = pbarTS1InPos;
          posPSPbarIn.setZ( pbarTS1InPos.z() - pbarTS1InHalfLength - vdHL );
