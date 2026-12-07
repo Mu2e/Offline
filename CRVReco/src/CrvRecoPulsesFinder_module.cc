@@ -69,14 +69,14 @@ namespace mu2e
       fhicl::Atom<size_t> pedestalAdjustmentLastPeakPos{Name("pedestalAdjustmentLastPeakPos"), Comment("last allowed peak pos for precision pedestal adjustment for dark counts"), 3};
       fhicl::Atom<bool>   usePedestalAdjustmentSample10{Name("usePedestalAdjustmentSample10"), Comment("use sample 10 for pedestal adjustment for precision pedestal adjustment for dark counts"), false};
       fhicl::Atom<bool>   usePedestalAdjustmentSample11{Name("usePedestalAdjustmentSample11"), Comment("use sample 11 for pedestal adjustment for precision pedestal adjustment for dark counts"), true};
-      fhicl::Atom<float>  pedestalAdjustmentFactorSample10{Name("pedestalAdjustmentFactorSample10"), Comment("pedestal adjustment factor for sample 10 for precision pedestal adjustment for dark counts"), 0.008};
-      fhicl::Atom<float>  pedestalAdjustmentFactorSample11{Name("pedestalAdjustmentFactorSample11"), Comment("pedestal adjustment factor for sample 11 for precision pedestal adjustment for dark counts"), 0.012};
+      fhicl::Atom<float>  pedestalAdjustmentFactorSample10{Name("pedestalAdjustmentFactorSample10"), Comment("pedestal adjustment factor for sample 10 for precision pedestal adjustment for dark counts"), 0.008};  //found from calibration run 124767 - reproduced in singlePEwaveform_v4
+      fhicl::Atom<float>  pedestalAdjustmentFactorSample11{Name("pedestalAdjustmentFactorSample11"), Comment("pedestal adjustment factor for sample 11 for precision pedestal adjustment for dark counts"), 0.012};  //found from calibration run 124767 - reproduced in singlePEwaveform_v4
       fhicl::Atom<float>  pedestalAdjustmentMaxFluctuation{Name("pedestalAdjustmentMaxFluctuation"), Comment("maximum pedestal fluctuation for precision pedestal adjustment for dark counts"), 5};
 
       fhicl::Atom<float> pedestalOffset{Name("pedestalOffset"), Comment("offset added to pedestal"), 0};
       fhicl::Atom<float> pedestalUndershootThreshold{Name("pedestalUndershootThreshold"), Comment("if 1st ADC sample is below DB pedestal by this threshold value, use 1st ADC sample as pedestal. E.g. -10000 forces it to always use the 1st ADC sample.")};  //6.0
       fhicl::Atom<float> minADCdifference{Name("minADCdifference"), Comment("minimum ADC difference above pedestal to be considered for reconstruction")};  //40
-      fhicl::Atom<float> defaultBeta{Name("defaultBeta"), Comment("initialization value for fit and default value for invalid fits (regular pulses: 19.0ns, dark counts for calibration: 12.0ns)")};
+      fhicl::Atom<float> defaultBeta{Name("defaultBeta"), Comment("initialization value for fit and default value for invalid fits (regular pulses: 15.0ns, dark counts for calibration: 10.0ns)")};
       fhicl::Atom<float> minBeta{Name("minBeta"), Comment("smallest accepted beta for valid fit [ns]")};  //5.0ns
       fhicl::Atom<float> maxBeta{Name("maxBeta"), Comment("largest accepted beta for valid fit [ns]")}; //50.0ns
       fhicl::Atom<float> maxTimeDifference{Name("maxTimeDifference"), Comment("largest accepted difference between time of largest ADC value and fitted peak [ns]")}; //20.0ns

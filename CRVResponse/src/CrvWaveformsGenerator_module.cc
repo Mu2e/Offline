@@ -59,8 +59,8 @@ namespace mu2e
       fhicl::Atom<double> timeOffsetScale{Name("timeOffsetScale")};             //1.0ns (scale factor applied to the database values)
       fhicl::Atom<double> singlePEWaveformEndTime{Name("singlePEWaveformEndTime")};        //4000ns due to the long undershoot
       fhicl::Atom<double> singlePEWaveformPrecision{Name("singlePEWaveformPrecision")};    //0.5 ns
-      fhicl::Atom<double> singlePEWaveformStretchFactor{Name("singlePEWaveformStretchFactor")}; //0.974
-      fhicl::Atom<double> singlePEWaveformScaleFactor{Name("singlePEWaveformScaleFactor")};     //1.146
+      fhicl::Atom<double> singlePEWaveformStretchFactor{Name("singlePEWaveformStretchFactor")}; //0.983
+      fhicl::Atom<double> singlePEWaveformScaleFactor{Name("singlePEWaveformScaleFactor")};     //1.139
       fhicl::Atom<double> singlePEReferenceCharge{Name("singlePEReferenceCharge")}; //2.652e-13 C (the charge which was used to generate the above 1PE waveform)
 
       fhicl::Atom<int> numberSamplesZS{Name("numberSamplesZS")}; //12
@@ -291,7 +291,7 @@ namespace mu2e
             std::map<art::Ptr<SimParticle>, int> simparticles;
             for(size_t j=0; j<singleCharges.size(); ++j)
             {
-              if(singleCharges[j]._time+timeOffset>=digiStartTime-_singlePEWaveformEndTime &&
+              if(singleCharges[j]._time+timeOffset>=digiStartTime-_makeCrvWaveforms->GetUndershootStartTime() &&  //approximate width of a pulse
                  singleCharges[j]._time+timeOffset<=digiStartTime+_numberSamplesZS*CRVDigitizationPeriod)
               {
                 steps.insert(singleCharges[j]._step);

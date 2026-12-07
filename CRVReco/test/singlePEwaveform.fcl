@@ -32,7 +32,7 @@ physics:
     {
       module_type        : CrvAverageSinglePEWaveform
       crvDigiModuleLabel : "CrvDigi"
-      fileName           : "singlePEWaveform.txt"
+      fileName           : "singlePEWaveform_v4.txt"
     }
   }
 
