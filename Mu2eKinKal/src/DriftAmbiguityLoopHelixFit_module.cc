@@ -55,6 +55,8 @@
 #include "Offline/Mu2eKinKal/inc/KKCaloHit.hh"
 #include "Offline/Mu2eKinKal/inc/KKConstantBField.hh"
 #include "Offline/Mu2eKinKal/inc/KKExtrap.hh"
+#include "Offline/Mu2eKinKal/inc/KKSTTransit.hh"
+#include "Offline/RecoDataProducts/inc/TrkMaterialTransit.hh"
 #include "Offline/Mu2eKinKal/inc/KKFit.hh"
 #include "Offline/Mu2eKinKal/inc/KKFitSettings.hh"
 #include "Offline/Mu2eKinKal/inc/KKFitUtilities.hh"
@@ -143,6 +145,8 @@ namespace mu2e {
     fhicl::Table<KKConfig> extSettings{Name("ExtensionSettings")};
     fhicl::OptionalTable<KKFinalConfig> finalSettings{Name("FinalSettings")};
     fhicl::OptionalTable<KKExtrapConfig> extrapSettings{Name("ExtrapolationSettings")};
+    fhicl::OptionalTable<KKSTTransitConfig> stTransitSettings{
+        Name("STTransitSettings"), Comment("Save the stopping-target material crossed by each fit. Requires upstream extrapolation.")};
     // LoopHelix module specific config
     fhicl::OptionalAtom<double> slopeSigThreshold{
         Name("SlopeSigThreshold"),
@@ -234,6 +238,7 @@ namespace mu2e {
     Config exconfig_; // extension configuration object
     Config branchconfig_, branchReleaseConfig_;
     Config fconfig_;                   // final final configuration object
+    std::unique_ptr<KKSTTransit> sttransit_;
     std::unique_ptr<KKExtrap> extrap_; // extrapolation helper
     bool fixedfield_; // special case usage for seed fits, if no BField corrections are needed
     // Helix Mask params
@@ -331,6 +336,11 @@ namespace mu2e {
     produces<KKTRKCOL>();
     produces<KalSeedCollection>();
     produces<KalHelixAssns>();
+    if (settings().stTransitSettings()) {
+      sttransit_ = make_unique<KKSTTransit>(*settings().stTransitSettings());
+      produces<TrkMaterialTransitCollection>();
+      produces<KalMaterialTransitAssns>();
+    }
     // build the initial seed covariance
     auto const& seederrors = settings().modSettings().seederrors();
     if (seederrors.size() != KinKal::NParams())
@@ -351,6 +361,8 @@ namespace mu2e {
     // extrapolation runs under the extension config when there is one
     if (extrap_)
       extrap_->checkConfig(exconfig_.schedule().size() > 0 ? exconfig_ : config_);
+    if (sttransit_ && !(extrap_ && extrap_->upstream()))
+      throw cet::exception("CONFIG") << "DriftAmbiguityLoopHelixFit: STTransitSettings requires upstream extrapolation";
 
     // setup optional fit finalization; this just updates the internals, not the fit result itself
     if (settings().finalSettings()) {
@@ -384,6 +396,8 @@ namespace mu2e {
     }
     if (print_ > 0)
       kkbf_->print(std::cout);
+    if (sttransit_)
+      sttransit_->beginRun();
 
     // Print the fit direction configuration
     if (print_ > 0)
@@ -670,6 +684,21 @@ namespace mu2e {
     if (print_ > 0)
       std::cout << "Fitted " << ktrkcol->size() << " tracks from " << nseed << " Seeds"
                 << std::endl;
+    // Fits and KalSeeds are appended together, including drift-ambiguity retries.
+    if (sttransit_) {
+      auto transits = make_unique<TrkMaterialTransitCollection>();
+      auto assns = make_unique<KalMaterialTransitAssns>();
+      auto transitPID = event.getProductID<TrkMaterialTransitCollection>();
+      auto transitGetter = event.productGetter(transitPID);
+      for (auto const* track : *ktrkcol) {
+        auto index = transits->size();
+        transits->push_back(sttransit_->STTransit(track->fitTraj()));
+        assns->addSingle(art::Ptr<KalSeed>(KalSeedCollectionPID, index, KalSeedCollectionGetter),
+                         art::Ptr<TrkMaterialTransit>(transitPID, index, transitGetter));
+      }
+      event.put(move(transits));
+      event.put(move(assns));
+    }
     event.put(move(ktrkcol));
     event.put(move(kkseedcol));
     event.put(move(kkseedassns));
@@ -880,7 +909,7 @@ namespace mu2e {
     if (retval) {
       // require physical consistency: fit can succeed but the result can have changed charge or
       // helicity. Test at the t0 segment
-      auto t0 = Mu2eKinKal::zTime(ktrk.fitTraj(), 0.0, ktrk.fitTraj().range().mid());
+      auto t0 = ktrk.fitTraj().zTime(0.0, ktrk.fitTraj().range().mid());
       auto const& t0seg = ktrk.fitTraj().nearestPiece(t0);
       retval = t0seg.parameterSign() * seed.parameterSign() > 0 &&
                t0seg.helicity() * seed.helicity() > 0;
