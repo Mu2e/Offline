@@ -85,6 +85,9 @@ namespace mu2e {
     if(neartrajptr != reftrajptr_){
       // traj has changed; try intersecting with this piece
       reftrajptr_ = neartrajptr;
+      // The search is in bounds only (the KinKal default), so material inside the fit (ie calorimeter material added by KKFit) is never
+      // replaced by an out-of-bounds crossing found elsewhere on the surface, which would switch off its material.
+      // Extrapolated crossings (including near misses, see ExtrapolateSweep) are added after the fit and are never refreshed
       auto newinter = KinKal::intersect(*reftrajptr_,*surf_, reftrajptr_->range(),tol_);
       // a crossing inside the fit can move into a neighboring piece (ie when the fit is split into BField domains):
       // search the full trajectory near the previous crossing

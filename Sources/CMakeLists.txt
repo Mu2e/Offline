@@ -17,6 +17,22 @@ cet_make_library(
       Offline::RecoDataProducts
       Offline::SeedService
 )
+cet_build_plugin(FamilySplitSource art::source
+    REG_SOURCE src/FamilySplitSource_source.cc
+    LIBRARIES REG
+      Offline::DataProducts
+      Offline::MCDataProducts
+      art_root_io::RootDB
+      ROOT::RIO
+      ROOT::Tree
+)
+cet_make_exec(NAME FamilySplitRulesTest
+    SOURCE src/FamilySplitRulesTest_main.cc
+    LIBRARIES
+      Offline::DataProducts
+      Offline::MCDataProducts
+      fhiclcpp::types
+)
 cet_build_plugin(FromCorsikaBinary art::source
     REG_SOURCE src/FromCorsikaBinary_source.cc
     LIBRARIES REG

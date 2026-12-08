@@ -135,14 +135,15 @@ BEGIN_PROLOG
       crvSiPMChargesModuleLabel    : "CrvSiPMCharges"
       digitizationStart            : @local::DigitizationStart
       digitizationEnd              : @local::DigitizationEnd
-      singlePEWaveformFileName     : "Offline/CRVResponse/data/singlePEWaveform_v3.txt"
+      singlePEWaveformFileName     : "Offline/CRVResponse/data/singlePEWaveform_v4.txt"
       singlePEWaveformPrecision    : 0.5    //0.5 ns
-      singlePEWaveformStretchFactor: 1.047  //1.047 for singlePEWaveform_v3.txt //from comparison with testbeam data
-      singlePEWaveformMaxTime      : 100    //100 ns
+      singlePEWaveformStretchFactor: 0.983  //stretches the width of the waveform to agree with data
+      singlePEWaveformScaleFactor  : 1.139  //scales the height to allow reusing previous photon yields and area calibration constants
+      singlePEWaveformEndTime      : 4000   //4000 ns for long undershoot
       singlePEReferenceCharge      : 2.652e-13  //2.652e-13 C charge which was used to generate the above 1PE waveform
                                                 //capacitance of one pixel (8.84e-14F) * overvoltage (3.0V)
                                                 //the overvoltage is tied to the 1PE waveform referenced above, not the actual overvoltage used by the SiPMChargeGenerator
-      minVoltage                   : 0.0275 //27.5mV (corresponds to 5.5PE)
+      minVoltage                   : 0.031  //31mV (corresponds to 5.5PE at 3.0V overvoltage)
       noise                        : 4.0e-4 //0.4mV
       useTimeOffsetDB              : false  //will be applied at reco
       timeOffsetScale              : 1.0    //scale factor for the time offsets from the database

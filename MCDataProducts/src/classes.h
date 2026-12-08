@@ -44,6 +44,7 @@
 #include "Offline/MCDataProducts/inc/ProtonBunchIntensity.hh"
 #include "Offline/MCDataProducts/inc/ProtonBunchIntensitySummary.hh"
 #include "Offline/MCDataProducts/inc/EventWeight.hh"
+#include "Offline/MCDataProducts/inc/G4PrimaryWeight.hh"
 #include "Offline/MCDataProducts/inc/SumOfWeights.hh"
 
 // G4

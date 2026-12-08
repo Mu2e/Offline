@@ -19,6 +19,7 @@
 #include "Offline/RecoDataProducts/inc/RobustHelix.hh"
 #include "Offline/Mu2eUtilities/inc/polyAtan2.hh"
 #include "Offline/TrkPatRec/inc/RobustMultiHelixFinder_types.hh"
+#include "CLHEP/Units/PhysicalConstants.h"
 
 #include <numeric>
 #include <stdint.h>
@@ -328,6 +329,9 @@ namespace mu2e {
       const Helicity bestHelicity = poshelix.nStrawHits_ >= neghelix.nStrawHits_ ? Helicity::poshel: Helicity::neghel;
       CandHelix& bestHelix        = poshelix.nStrawHits_ >= neghelix.nStrawHits_ ? poshelix : neghelix;
       for (const auto& ich : bestHelix.hitIndices_) usedHits.push_back(ich);
+      // No hit was used: the next iteration would search the same hits again and find the same
+      // nothing, so stop here. When hits were used, the next iteration searches the rest.
+      if (bestHelix.hitIndices_.empty()) break;
       if (bestHelix.nStrawHits_ < minStrawHits_) continue;
 
       // other criteria to reject fake helices
@@ -359,7 +363,18 @@ chi2dXY = bestHelix.fita_zt_;
       hseed._helix._chi2dXY   = chi2dXY;
       hseed._helix._chi2dZPhi = chi2dZPhi;
       hseed._t0 = TrkT0(t0,t0err);
-      for (const auto& ich : bestHelix.hitIndices_) hseed._hhits.emplace_back(chcol[ich]);
+      // Store each hit's azimuth about the helix center, put on the loop that the helix
+      // predicts at the hit z (the convention of RobustHelixFit::initPhi and resolvePhi).
+      // MergeHelices fits these values against z to get chi2dZPhi; left at the default 0,
+      // that chi2 was always 0.
+      for (const auto& ich : bestHelix.hitIndices_) {
+        ComboHit hhit(chcol[ich]);
+        float phi   = polyAtan2(hhit.pos().y() - hseed._helix.center().y(), hhit.pos().x() - hseed._helix.center().x());
+        float phiex = hseed._helix.circleAzimuth(hhit.pos().z());
+        int   nloop = (int)rint((phiex - phi)/CLHEP::twopi);
+        hhit._hphi  = phi + nloop*CLHEP::twopi;
+        hseed._hhits.push_back(std::move(hhit));
+      }
       hseed._status.merge(TrkFitFlag::MPRHelix);
       hseed._status.merge(TrkFitFlag::helixOK);
       hseed._timeCluster = tcArtPtr;
@@ -542,8 +557,9 @@ chi2dXY = bestHelix.fita_zt_;
      float phiMax = (imax+0.5)*clusteringPhiBin_;
      for (const auto& ich : hitsToProcess){
        float dphi = phiVec[ich]-phiMax;
-       if (dphi > 6.2831) dphi -= 6.2831;
-       if (dphi < -6.2831) dphi += 6.2831;
+       // bring the azimuth difference into [-pi, pi], so hits on both sides of phi = 0 are compared correctly
+       if (dphi >  CLHEP::pi) dphi -= CLHEP::twopi;
+       if (dphi < -CLHEP::pi) dphi += CLHEP::twopi;
        if (abs(dphi) < 1.5*clusteringPhiBin_) comptonFlags[ich]=true;
      }
 

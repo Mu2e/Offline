@@ -30,7 +30,9 @@ namespace mu2e {
       ProcessCode creationCode;
       CLHEP::HepLorentzVector fourmom;
       CLHEP::Hep3Vector positionOffset{0., 0., 0.}; // production point relative to the muon stop (mm), e.g. a displaced decay
-      double timeDelay = 0.; // production time relative to the muon decay/capture time (ns)
+      // production time (ns) relative to the time the caller hands over: the muon decay/capture
+      // time, or the stop time for Pileup stopProducts
+      double timeDelay = 0.;
     };
 
     virtual void finishInitialization(art::RandomNumberGenerator::base_engine_t& eng, const std::string& materialName,

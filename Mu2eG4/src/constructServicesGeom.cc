@@ -33,6 +33,8 @@
 #include "Offline/Mu2eG4/inc/nestTorus.hh"
 #include "Offline/Mu2eG4/inc/finishNesting.hh"
 #include "Offline/GeneralUtilities/inc/OrientationResolver.hh"
+#include "Offline/ProductionSolenoidGeom/inc/PSEnclosure.hh"
+#include "Offline/Mu2eG4Helper/inc/Mu2eG4Helper.hh"
 
 // G4 includes
 #include "Geant4/G4Material.hh"
@@ -40,6 +42,8 @@
 #include "Geant4/G4Orb.hh"
 #include "Geant4/G4Box.hh"
 #include "Geant4/G4Tubs.hh"
+#include "Geant4/G4Cons.hh"
+#include "Geant4/G4SubtractionSolid.hh"
 #include "Geant4/G4TwoVector.hh"
 #include "Geant4/G4NistManager.hh"
 
@@ -68,7 +72,7 @@ namespace mu2e {
     geomOptions->loadEntry( config, "services",       "services");
     geomOptions->loadEntry( config, "electronicRack", "electronicRack");
     geomOptions->loadEntry( config, "pipe",           "pipe");
-
+    geomOptions->loadEntry( config, "psEnclosure", "psEnclosure");
 
     const bool electronicRackIsVisible = geomOptions->isVisible("electronicRack");
     const bool electronicRackIsSolid   = geomOptions->isSolid("electronicRack");
@@ -78,6 +82,23 @@ namespace mu2e {
     const bool forceAuxEdgeVisible     = geomOptions->forceAuxEdgeVisible("services");
     const bool placePV                 = geomOptions->placePV("services");
 
+
+    // Load PSEnclosure for PS vacuum pipe subtracted volume
+    GeomHandle<PSEnclosure> pse;
+    double consParams[7] = { pse->shellCone().innerRadius1(),
+      pse->shellCone().outerRadius1(),
+      pse->shellCone().innerRadius2(),
+      pse->shellCone().outerRadius2(),
+      pse->shellCone().halfLength(),
+      pse->shellCone().phi0(),
+      pse->shellCone().deltaPhi() };
+    CLHEP::Hep3Vector extraOffset(0.,0.,pse->getExtraOffset());
+
+    G4Cons *psEnclosureFull = new G4Cons("PSEnclosureShellFull",0.,consParams[1],
+                                     0.,consParams[3],consParams[4],consParams[5],
+                                     consParams[6]);
+
+    Mu2eG4Helper* _helper = &(*art::ServiceHandle<Mu2eG4Helper>());
 
     // *******************************************************
     // ==> Make Pipes <========
@@ -158,24 +179,78 @@ namespace mu2e {
                                    placePV,
                                    doSurfaceCheck);
         } else {
-          motherLogVol = nestTubs(motherName.str(),
-                                  pipeParams,
-                                  findMaterialOrThrow(fillMat),
-                                  pipeRotat,
-                                  pipePosInMu2e,
-                                  parent.logical,
-                                  ip,
-                                  pipeIsVisible,
-                                  G4Colour::Magenta(),
-                                  pipeIsSolid,
-                                  forceAuxEdgeVisible,
-                                  placePV,
-                                  doSurfaceCheck);
+          if (it ==3 && ip==0){
+            // build the full pipe
+            G4VSolid* vacuumTub = new G4Tubs("PSVacuumPipeFull", 0., cOutRad[it][ip], len/2., 0., CLHEP::twopi);
+            G4RotationMatrix* inverseRotation =  new G4RotationMatrix(pipeRotat->inverse());
+            G4RotationMatrix rotRel = *pipeRotat;
+
+            // subtract PS Ecnclosure outer shell
+            G4ThreeVector transRel =
+              rotRel * (pse->shellCone().originInMu2e() + extraOffset - pCent[it][ip]);
+
+            G4SubtractionSolid* aSolid =
+              new G4SubtractionSolid ( "pipeFirstCut",
+                                       vacuumTub,
+                                       psEnclosureFull,
+                                       inverseRotation,
+                                       transRel);
+            // subtract the vacuum pump
+            int it2=6;
+            int ip2=0;
+            CLHEP::HepRotation* vacuumPumpRotation = new
+              CLHEP::HepRotation(CLHEP::HepRotation::IDENTITY);
+            OR->getRotationFromOrientation( *vacuumPumpRotation, pOrient[it2][ip2] );
+            G4Tubs* vacuumPump = new G4Tubs("PSVacuumPump", 0., cOutRad[it2][ip2], pLeng[it2][ip2]/2, 0., CLHEP::twopi);
+            auto* rotRel2 = new G4RotationMatrix( *vacuumPumpRotation * pipeRotat->inverse() );
+            G4ThreeVector transRel2 =
+              *pipeRotat * (pCent[it2][ip2]-pCent[it][ip]);
+
+            G4SubtractionSolid* aSolid2 =
+                  new G4SubtractionSolid ( motherName.str(),
+                                           aSolid,
+                                           vacuumPump,
+                                           rotRel2,
+                                           transRel2);
+            G4ThreeVector _hallOriginInMu2e = parent.centerInMu2e();
+            VolumeInfo motherPipeVol(motherName.str(),
+                         pCent[it][ip] - _hallOriginInMu2e,
+                         parent.centerInWorld);
+            motherPipeVol.solid = aSolid2;
+            motherPipeVol.solid->SetName(motherPipeVol.name);
+            motherLogVol = motherPipeVol;
+            VolumeInfo useAsParent = _helper->locateVolInfo( parent.name );
+            finishNesting(motherLogVol,
+                          findMaterialOrThrow(fillMat),
+                          pipeRotat,
+                          pipePosInMu2e,  // offset
+                          useAsParent.logical,
+                          0,
+                          G4Colour::Blue(),
+                          motherName.str()
+                          );
+          }
+          else {
+            motherLogVol = nestTubs(motherName.str(),
+                                    pipeParams,
+                                    findMaterialOrThrow(fillMat),
+                                    pipeRotat,
+                                    pipePosInMu2e,
+                                    parent.logical,
+                                    ip,
+                                    pipeIsVisible,
+                                    G4Colour::Magenta(),
+                                    pipeIsSolid,
+                                    forceAuxEdgeVisible,
+                                    placePV,
+                                    doSurfaceCheck);
+          }
         } // end of making mother logical if isBend, etc
 
         for ( int ic = 0; ic < nComp; ic++ ) {
           // Create a tube for each "component" pipe and embed in the mother
           // Logical volume
+          if (it==6 && ic==1) len=cVOff[it][ic]; // special case: pump oil
           TubsParams componentParams(cInRad[it][ic],cOutRad[it][ic],len/2.0);
           TorusParams compTorParams(cInRad[it][ic],cOutRad[it][ic],len-cUOff[it][ic]);
 
@@ -191,6 +266,11 @@ namespace mu2e {
           // Until we place it, the mother should be centered at 0,0,0
           // So place relative to that using u- and v-components and w=0.
           CLHEP::Hep3Vector posComp(cUOff[it][ic],cVOff[it][ic],0.0);
+          // Special for PS pump oil
+          if (it==6 && ic==1){
+            posComp.setY(0.);
+            posComp.setZ(pLeng[it][ip]/2.-len/2.);
+          }
           CLHEP::Hep3Vector tPosComp(0.0,0.0,cVOff[it][ic]);
           if ( isBend ) {
             nestTorus ( compName.str(), compTorParams,
@@ -204,16 +284,108 @@ namespace mu2e {
                         placePV,
                         doSurfaceCheck);
           } else {
-            nestTubs( compName.str(),  componentParams,
-                      findMaterialOrThrow(cMats[it][ic]),
-                      0, posComp, motherLogVol,
-                      ic,
-                      pipeIsVisible,
-                      G4Colour::Magenta(),
-                      pipeIsSolid,
-                      forceAuxEdgeVisible,
-                      placePV,
-                      doSurfaceCheck);
+            if (it ==3 && ip==0){
+
+              double len = pLeng[it][ip];
+              G4VSolid* vacuumTub = new G4Tubs("PipeFull",cInRad[it][ic],cOutRad[it][ic],len/2.0, 0., CLHEP::twopi);
+              G4RotationMatrix* inverseRotation =  new G4RotationMatrix(pipeRotat->inverse());
+              G4RotationMatrix rotRel = *pipeRotat;
+              G4ThreeVector transRel =
+                rotRel * (pse->shellCone().originInMu2e() + extraOffset - pCent[it][ip]);
+
+              G4SubtractionSolid* aSolid =
+                new G4SubtractionSolid ( "FirstPipeShellCut",
+                                         vacuumTub,
+                                         psEnclosureFull,
+                                         inverseRotation,
+                                         transRel);
+
+              // subtract the vacuum pump
+              int it2=6;
+              int ip2=0;
+              CLHEP::HepRotation* vacuumPumpRotation = new
+                CLHEP::HepRotation(CLHEP::HepRotation::IDENTITY);
+              OR->getRotationFromOrientation( *vacuumPumpRotation, pOrient[it2][ip2] );
+              G4Tubs* vacuumPump = new G4Tubs("PSVacuumPump", 0., cOutRad[it2][ip2], pLeng[it2][ip2]/2, 0., CLHEP::twopi);
+              auto* rotRel2 = new G4RotationMatrix( *vacuumPumpRotation * pipeRotat->inverse() );
+              G4ThreeVector transRel2 =
+                *pipeRotat * (pCent[it2][ip2]-pCent[it][ip]);
+
+              G4SubtractionSolid* aSolid2 =
+                new G4SubtractionSolid ( compName.str(),
+                                         aSolid,
+                                         vacuumPump,
+                                         rotRel2,
+                                         transRel2);
+              G4ThreeVector _hallOriginInMu2e = parent.centerInMu2e();
+              VolumeInfo pipe4(compName.str(),
+                               pCent[it][ip]-_hallOriginInMu2e,
+                               parent.centerInWorld);
+              pipe4.solid = aSolid2;
+              pipe4.solid->SetName(pipe4.name);
+              VolumeInfo useAsParent = _helper->locateVolInfo( parent.name );
+              finishNesting(pipe4,
+                          findMaterialOrThrow(cMats[it][ic]),
+                          0,
+                          posComp,  // offset
+                          motherLogVol.logical,
+                          0,
+                          G4Colour::Red(),
+                          compName.str()
+                          );
+            }
+            else {
+              if (it==6 && ic==0){
+                double len = pLeng[it][ip];
+                G4VSolid* vacuumTub = new G4Tubs("PipeFull",cInRad[it][ic],cOutRad[it][ic],len/2.0, 0., CLHEP::twopi);
+                int it2=3;
+                int ip2=0;
+                CLHEP::HepRotation* highCondLineRotation = new
+                  CLHEP::HepRotation(CLHEP::HepRotation::IDENTITY);
+                OR->getRotationFromOrientation( *highCondLineRotation, pOrient[it2][ip2] );
+
+                G4Tubs* highCondLine = new G4Tubs("HighCondLine", 0., cOutRad[it2][ip2], pLeng[it2][ip2]/2.+100., 0., CLHEP::twopi);
+
+                auto* rotRel = new G4RotationMatrix( *highCondLineRotation * pipeRotat->inverse() );
+                G4ThreeVector transRel =
+                  *pipeRotat * (pCent[it2][ip2]-pCent[it][ip]);
+
+                G4SubtractionSolid* aSolid =
+                  new G4SubtractionSolid ( compName.str(),
+                                           vacuumTub,
+                                           highCondLine,
+                                           rotRel,
+                                           transRel);
+                G4ThreeVector _hallOriginInMu2e = parent.centerInMu2e();
+                VolumeInfo pipe7(compName.str(),
+                                 pCent[it][ip]-_hallOriginInMu2e,
+                                 parent.centerInWorld);
+                pipe7.solid = aSolid;
+                pipe7.solid->SetName(pipe7.name);
+                VolumeInfo useAsParent = _helper->locateVolInfo( parent.name );
+                finishNesting(pipe7,
+                              findMaterialOrThrow(cMats[it][ic]),
+                              0,
+                              posComp,  // offset
+                              motherLogVol.logical,
+                              0,
+                              G4Colour::Red(),
+                              compName.str()
+                              );
+              }
+              else{
+                nestTubs( compName.str(),  componentParams,
+                          findMaterialOrThrow(cMats[it][ic]),
+                          0, posComp, motherLogVol,
+                          ic,
+                          pipeIsVisible,
+                          G4Colour::Magenta(),
+                          pipeIsSolid,
+                          forceAuxEdgeVisible,
+                          placePV,
+                          doSurfaceCheck);
+              }
+            }
           } // end of if isBend
         } // end of loop over components
 

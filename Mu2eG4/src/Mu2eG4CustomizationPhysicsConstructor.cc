@@ -2,20 +2,127 @@
 // A constructor implementing Mu2e specific customizations
 
 // C++ includes
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
 
 // Mu2e includes
 #include "Offline/Mu2eG4/inc/Mu2eG4CustomizationPhysicsConstructor.hh"
+#include "Offline/Mu2eG4/inc/Mu2eG4ProcessCopier.hh"
 #include "Offline/Mu2eG4/inc/customizeChargedPionDecay.hh"
 #include "Offline/Mu2eG4/inc/toggleProcesses.hh"
+
+// Framework includes
+#include "cetlib_except/exception.h"
 
 // G4 includes
 #include "Geant4/G4BuilderType.hh"
 #include "Geant4/G4Threading.hh"
 #include "Geant4/G4EmParameters.hh"
+#include "Geant4/G4ParticleTable.hh"
+#include "Geant4/G4ProcessManager.hh"
+#include "Geant4/G4Region.hh"
+#include "Geant4/G4RegionStore.hh"
 
 // factory
 #include "Geant4/G4PhysicsConstructorFactory.hh"
 //
+
+namespace {
+
+  // Replace each requested process of each requested particle by a Mu2eG4ProcessCopier that wraps it.
+  // Runs on the master and on every worker thread in the same order, so the process lists stay aligned
+  // (Geant4 pairs a worker's process with the master's one by its index in the list).
+  void activateProcessCopies(const mu2e::Mu2eG4Config::Physics& phys) {
+
+    std::vector<mu2e::Mu2eG4Config::ProcessCopies> requests;
+    if (!phys.processCopies(requests)) { return; }
+
+    using Copies = mu2e::Mu2eG4ProcessCopier::Copies;
+    struct Plan {
+      Copies everywhere;   // factor 1: not requested everywhere
+      std::vector<std::pair<const G4Region*, Copies>> regions;
+    };
+    std::map<std::pair<std::string, std::string>, Plan> plans;   // (particle, process)
+    G4RegionStore* regionStore = G4RegionStore::GetInstance();
+    for (const auto& req : requests) {
+      const std::string pname = req.process();
+      const Copies copies{req.factor(), req.maxEnergy()};
+      if (copies.factor < 2) {
+        throw cet::exception("BADINPUT")
+          << "physics.processCopies: factor for " << pname << " must be >= 2, got " << copies.factor << "\n";
+      }
+      if (copies.maxEnergy < 0.) {
+        throw cet::exception("BADINPUT")
+          << "physics.processCopies: maxEnergy for " << pname << " must be >= 0, got " << copies.maxEnergy << "\n";
+      }
+      if (req.particles().empty()) {
+        throw cet::exception("BADINPUT") << "physics.processCopies: no particles for " << pname << "\n";
+      }
+      std::vector<std::string> rnames;
+      const bool hasRegions = req.regions(rnames);
+      if (hasRegions && rnames.empty()) {
+        throw cet::exception("BADINPUT")
+          << "physics.processCopies: empty region list for " << pname << " (leave it out for everywhere)\n";
+      }
+      for (const auto& part : req.particles()) {
+        Plan& plan = plans[{part, pname}];
+        if (plan.everywhere.factor > 1 || (!hasRegions && !plan.regions.empty())) {
+          throw cet::exception("BADINPUT")
+            << "physics.processCopies: " << pname << " of " << part
+            << " is requested everywhere and again in other entries\n";
+        }
+        if (!hasRegions) { plan.everywhere = copies; continue; }
+        for (const auto& rname : rnames) {
+          const G4Region* region = regionStore->GetRegion(rname, false);
+          if (region == nullptr) {
+            throw cet::exception("BADINPUT") << "physics.processCopies: unknown G4Region " << rname << "\n";
+          }
+          for (const auto& r : plan.regions) {
+            if (r.first == region) {
+              throw cet::exception("BADINPUT") << "physics.processCopies: G4Region " << rname << " given twice for "
+                                               << pname << " of " << part << "\n";
+            }
+          }
+          plan.regions.emplace_back(region, copies);
+        }
+      }
+    }
+
+    G4ParticleTable* ptable = G4ParticleTable::GetParticleTable();
+    for (const auto& [key, plan] : plans) {
+      const auto& [part, pname] = key;
+      G4ParticleDefinition* particle = ptable->FindParticle(part);
+      if (particle == nullptr) {
+        throw cet::exception("BADINPUT") << "physics.processCopies: unknown particle " << part << "\n";
+      }
+      G4ProcessManager* pmanager = particle->GetProcessManager();
+      G4VProcess* proc = pmanager->GetProcess(pname);
+      if (proc == nullptr) {
+        throw cet::exception("BADINPUT") << "physics.processCopies: " << part << " has no process named " << pname << "\n";
+      }
+      if (proc->GetProcessType() == fTransportation || proc->GetProcessType() == fParallel ||
+          pname == "GammaGeneralProc" || pname == "NeutronGeneralProc") {
+        throw cet::exception("BADINPUT") << "physics.processCopies: " << pname << " of " << part
+                                         << " cannot be copied (see Mu2eG4ProcessCopier.hh)\n";
+      }
+      const G4int ordAtRest = pmanager->GetProcessOrdering(proc, idxAtRest);
+      const G4int ordAlongStep = pmanager->GetProcessOrdering(proc, idxAlongStep);
+      const G4int ordPostStep = pmanager->GetProcessOrdering(proc, idxPostStep);
+      if (ordPostStep < 0) {
+        throw cet::exception("BADINPUT") << "physics.processCopies: " << pname << " of " << part
+                                         << " has no discrete (PostStep) part\n";
+      }
+      auto* copier = new mu2e::Mu2eG4ProcessCopier(proc, plan.everywhere, plan.regions);
+      if (pmanager->RemoveProcess(proc) != proc || pmanager->AddProcess(copier, ordAtRest, ordAlongStep, ordPostStep) < 0) {
+        throw cet::exception("BADINPUT") << "physics.processCopies: could not replace " << pname << " of " << part << "\n";
+      }
+      if (G4Threading::IsMasterThread()) { G4cout << "Mu2eG4 processCopies: " << pname << " of " << part << G4endl; }
+    }
+  }
+
+} // namespace
 
 namespace mu2e {
 
@@ -71,6 +178,9 @@ namespace mu2e {
 
     // swap Bertini Cascade with Precompound model in G4MuonMinusCapture if requested
     switchCaptureDModel(*phys_, *debug_);
+
+    // repeat the interactions of some processes if requested (Mu2eG4ProcessCopier)
+    activateProcessCopies(*phys_);
 
     // use more accurate boundary crossing algorithm for muons and hadrons
     // place this late in the setup sequence to avoid a subsequent change

@@ -42,8 +42,8 @@ BEGIN_PROLOG
                                         //e.g. 10000 prevents it from using the 1st ADC sample.
       minADCdifference          : 40    //minimum ADC difference above pedestal to be considered for reconstruction
                                         //corresponds to 3.5 PEs
-      defaultBeta               : 19.0  //19.0ns for regular pulses
-                                        //12.6ns for dark noise pulses used for calibration
+      defaultBeta               : 15.0  //15.0ns for regular pulses
+                                        //10.0ns for dark noise pulses used for calibration
                                         //used for initialization of fit function
                                         //and as default value for invalid fits
       minBeta                   : 5.0   //5.0ns smallest accepted beta for valid fit
@@ -80,9 +80,7 @@ BEGIN_PROLOG
                                          //5. divide each R by the primary's height to normalize R and to be able to find an average R,
                                          //   which is fitted with a Gumbel function to extract the ringing params 0 and 1
                                          //6. find param2: a relationship between the betas of the primary and the ringing pulse
-      removeRingingArtifacts    : false  //remove ringing artifacts in a waveform
-                                         //needs to stay false for simulation, since the simulation doesn't contain ringing
-                                         //should be set to true for real data, since real data does contain ringing
+      removeRingingArtifacts    : true   //remove ringing artifacts in a waveform
       ringingArtifactParam0     : 0.0684 //height scale factor of ringing artifacts
       ringingArtifactParam1     : 51.1   //51.1ns time shift of ringing artifacts
       ringingArtifactParam2     : 0.75   //beta scale factor of ringing artifacts
@@ -437,7 +435,7 @@ BEGIN_PROLOG
       bigClusterThreshold              : 50000  //disables it
       fiberSignalSpeed                 : 140    //140 mm/ns  //FIXME: The correct value should be 175 mm/ns.
       maxTimeInterval                  :  20    //20 ns   maximum time interval of hits on one side to be considered for calculation of hit time/pos
-      timeOffset                       :  33.5  //33.5 ns
+      timeOffset                       :  30.8  //30.8 ns
       compensateChannelStatus          : [0,1,2] //not connected channels (bit 0), ignored channels in reco (bit 1), channels that have no data (bit 2)
                                                  //are compensated by the other channel on the same counter side
       ignoreSecondaryPulses            : false  //ignore secondary pulses in a waveform (obsolete)

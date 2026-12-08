@@ -34,6 +34,10 @@
 #include "Geant4/G4SubtractionSolid.hh"
 #include "Geant4/G4UnionSolid.hh"
 
+// Include each ServicesGeom element here...
+#include "Offline/ServicesGeom/inc/Pipe.hh"
+#include "Offline/GeneralUtilities/inc/OrientationResolver.hh"
+
 namespace mu2e {
 
   //================================================================
@@ -62,6 +66,7 @@ namespace mu2e {
     const int  verbosityLevel      = config.getInt("PSEnclosure.verbosityLevel",0);
 
 
+    Mu2eG4Helper* _helper = &(*art::ServiceHandle<Mu2eG4Helper>());
 
     //----------------------------------------------------------------
     std::string sName = "PSEnclosureShell";
@@ -73,22 +78,93 @@ namespace mu2e {
                                pse->shellCone().halfLength(),
                                pse->shellCone().phi0(),
                                pse->shellCone().deltaPhi() };
-      nestCons( sName,
-                consParams,
-                findMaterialOrThrow(pse->shellCone().materialName()),
-                0,
-                pse->shellCone().originInMu2e() - parent.centerInMu2e()
-                + extraOffset,
-                parent,
-                0,
-               PSIsVisible,
-               G4Colour::Blue(),
-               PSIsSolid,
-               forceAuxEdgeVisible,
-               placePV,
-               doSurfaceCheck
-               );
 
+      // First create a Vacuum envelope
+
+      G4VSolid *psESVsolid = new G4Cons("PSEnclosureShellVacuumFull",0.,consParams[1],
+                                       0.,consParams[3],consParams[4],consParams[5],
+                                       consParams[6]);
+      auto polycone = pse->endPlatePolycone();
+      std::vector<double> rInnerZero(polycone.numZPlanes(), 0.0);
+      G4Polycone* basecone = new G4Polycone("PSEnclosureEndplateBaseConeClone",
+                                            polycone.phi0(),
+                                            polycone.phiTotal(),
+                                            polycone.numZPlanes(),
+                                            &polycone.zPlanes()[0],
+                                            rInnerZero.data(),
+                                            &polycone.rOuter()[0]
+                                            );
+      CLHEP::Hep3Vector coneOrigin = polycone.originInMu2e();
+      G4ThreeVector transRel = coneOrigin -pse->shellCone().originInMu2e();
+      G4SubtractionSolid* aSolidV =
+        new G4SubtractionSolid ( "PSEnclosureShellVacuum",
+                                 psESVsolid,
+                                 basecone,
+                                 0,
+                                 transRel);
+      G4ThreeVector _hallOriginInMu2e = parent.centerInMu2e();
+      VolumeInfo pssv("PSEnclosureShellVacuum",
+                      pse->shellCone().originInMu2e() + extraOffset - _hallOriginInMu2e,
+                      parent.centerInWorld);
+      pssv.solid = aSolidV;
+      pssv.solid->SetName(pssv.name);
+
+      VolumeInfo useAsParent = _helper->locateVolInfo( parent.name );
+      finishNesting(pssv,
+                    findMaterialOrThrow("PSVacuum"),
+                    0,
+                    pse->shellCone().originInMu2e() - parent.centerInMu2e()
+                    + extraOffset,  // offset
+                    useAsParent.logical,
+                    0,
+                    G4Colour::Gray(),
+                    pssv.name
+                    );
+      //
+      // Read pipe type 4 information from config file
+      GeomHandle<Pipe>   pipeSet;
+      const auto geomOptions = art::ServiceHandle<GeometryService>()->geomOptions();
+      geomOptions->loadEntry( config, "pipe",           "pipe");
+      std::vector<std::vector<double> > pLeng = pipeSet->getLengths();
+      std::vector<std::vector<std::string> > pOrient = pipeSet->getOrientations();
+      std::vector<std::vector<CLHEP::Hep3Vector> > pCent = pipeSet->getCentersOfPipes();
+      std::vector<std::vector<double> > cOutRad = pipeSet->getOuterRads();
+      int it=3;
+      int ip=0;
+      double len = pLeng[it][ip] + 600; // must reach the shell
+
+      OrientationResolver* OR = new OrientationResolver();   // Get config info
+      CLHEP::HepRotation* pipeRotat = new
+        CLHEP::HepRotation(CLHEP::HepRotation::IDENTITY);
+      OR->getRotationFromOrientation( *pipeRotat, pOrient[it][ip] );
+
+
+      G4Tubs* vacuumTub = new G4Tubs("PSVacuumPipe", 0., cOutRad[it][ip], len/2., 0., CLHEP::twopi);
+
+      G4VSolid *psESsolid = new G4Cons("PSEnclosureShellFull",consParams[0],consParams[1],
+                                       consParams[2],consParams[3],consParams[4],consParams[5],
+                                       consParams[6]);
+      G4SubtractionSolid* aSolid =
+        new G4SubtractionSolid ( "PSEnclosureShell",
+                                 psESsolid,
+                                 vacuumTub,
+                                 pipeRotat,
+                                 pCent[it][ip]-pse->shellCone().originInMu2e() - extraOffset);
+      VolumeInfo pss(sName,
+                      pse->shellCone().originInMu2e() + extraOffset - _hallOriginInMu2e,
+                       parent.centerInWorld);
+      pss.solid = aSolid;
+      pss.solid->SetName(pss.name);
+      G4ThreeVector offsetZero(0.,0.,0.);
+      finishNesting(pss,
+                    findMaterialOrThrow(pse->shellCone().materialName()),
+                    0,
+                    offsetZero,  // offset
+                    pssv.logical,
+                    0,
+                    G4Colour::Blue(),
+                    sName
+                    );
     } else {  // Old cylindrical version (version 1)
       nestTubs(sName,
                pse->shell().getTubsParams(),
@@ -107,7 +183,6 @@ namespace mu2e {
     } // end adding shell, either conical or cylindrical
 
     // get the mass of the Shell
-    Mu2eG4Helper* _helper = &(*art::ServiceHandle<Mu2eG4Helper>());
     verbosityLevel
       && std::cout << __func__ << " " << sName << " Mass in kg: "
                    << _helper->locateVolInfo(sName).logical->GetMass()/CLHEP::kg
