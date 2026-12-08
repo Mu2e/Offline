@@ -43,6 +43,16 @@ The three profiles share seven overrides. Four choose the search mode, fallback 
 
 ## Standalone helix filter
 
-In the December reference menu, `apr_Hlx_30` and `apr_Hlx_50` share `AprHlx50HSFilter`. For a menu already running the joint finder on those paths, the companion trigger-config fragment `mu2e-trig-config/core/standalone16.fcl` sets the minimum to 16 straw hits for either winding sign. Include it after the filter definitions. It is independent of the conversion-track hit cuts and the dedicated proton paths.
+In the December reference menu, `apr_Hlx_30` and `apr_Hlx_50` share `AprHlx50HSFilter`. For a menu already running the joint finder on those paths, include this fragment after the filter definitions and joint path wiring.
 
-On the independent 1,200-event sample per charge, the joint standalone trigger accepted 235 → 421 matched positrons and 458 → 634 matched electrons when reducing the floor from 20 to 16. December APR accepted 378 and 571. Of 16,000 unbiased crossings, the change added 16 standalone accepts and one event to the reference physics-menu OR. This menu excludes the luminosity stream. A deployed rate estimate needs the deployment prescales and a larger unbiased sample.
+```fhicl
+#include "mu2e-trig-config/core/standalone16.fcl"
+```
+
+It requires 16 straw hits for either winding sign and sets the positive-helicity seed momentum threshold to 35 MeV/c. Negative helicity uses the menu setting (30 MeV/c in the December reference). For the stock APR comparison, omit this fragment. Verify the resolved job with `fhicl-dump -c job.fcl -o job.dump.fcl`. Both standalone paths should schedule `NewSeeds` before `AprHlx50HSFilter`, and the filter should read `NewSeeds`. The fragment sets cuts on the configured input collection.
+
+At the previous 50 MeV/c positive-helicity threshold, the independent 1,200-event samples per charge gave 235 → 421 matched positrons and 458 → 634 matched electrons when the straw-hit minimum was lowered from 20 to 16. December APR accepted 378 and 571. Of 16,000 unbiased crossings, the change added 16 standalone accepts and one event to the reference physics-menu OR. This menu excludes the luminosity stream. A deployed rate estimate needs the deployment prescales and a larger unbiased sample.
+
+On the same 8,000 unbiased crossings, the standalone paths accepted 511 with December APR, 21 with joint seeds at 50 MeV/c, and 61 with joint seeds at 35 MeV/c. Of 384 true 30–50 MeV/c absorber electrons, their firing seeds matched 56, 0, and 23 respectively. The two paths shared a filter and both had prescale one in this test.
+
+To test an additional downstream absorber calibration path, include either `mu2e-trig-config/core/jointIpaCalibration.fcl` (reuse ordinary joint seeds) or `mu2e-trig-config/core/jointIpaWideCalibration.fcl` (run a wider winding search with a 50 MeV/c fit limit). Choose one after the joint menu is built.

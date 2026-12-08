@@ -57,7 +57,7 @@ namespace mu2e {
       fhicl::Atom<double> maxSharedHitFraction{Name("maxSharedHitFraction"),
           Comment("Maximum shared pulse fraction relative to the shorter seed for separate particles"), .5};
       fhicl::Atom<unsigned> adaptiveMode{Name("adaptiveMode"),
-          Comment("0: fixed winding grid, 1: widen at an edge, 2: refine near two peaks of an 11-rate scan"), 0u};
+          Comment("0: fixed winding grid, 1: widen at an edge, 2: refine near two peaks, 3: extend that scan to low-momentum absorber electrons"), 0u};
       fhicl::Atom<bool>            skipImpossibleSupport  {Name("SkipImpossibleHitSupport"),
           Comment("skip clusters with insufficient hit support"), false};
       fhicl::Atom<bool>            protectedRequireCalo   {Name("ProtectedRequireCalo"),
@@ -431,10 +431,10 @@ namespace mu2e {
   //-----------------------------------------------------------------------------
   // The initial broad scan fits x+iy = center + amplitude * exp(i*q*z).
   // Removing the two means eliminates the center. Both rotation signs are tested.
-  static void chooseWindings(jointHelix::Config& cfg, unsigned mode,
+  template<unsigned sites>
+  static void scanWindings(jointHelix::Config& cfg, unsigned mode,
                              std::vector<jointHelix::Hit> const& hits) {
-    if (!mode || hits.size() < 4) return;
-    constexpr unsigned sites = 11;
+    static_assert(sites <= 32, "one winding per trial-mask bit");
     constexpr double low = .0005, step = .00125;
     using Complex = std::complex<double>;
     std::array<Complex,sites> phase{}, left{}, right{};
@@ -465,8 +465,11 @@ namespace mu2e {
       if (best>6) {cfg.qMax=low+10*step;cfg.eligibleQMax=1./75.;cfg.frequenciesPerSign=9;}
       return;
     }
-    cfg.qMin=low;cfg.qMax=low+10*step;cfg.frequenciesPerSign=sites;
-    cfg.eligibleQMin=1./2100.;cfg.eligibleQMax=1./75.;
+    cfg.qMin = low;
+    cfg.qMax = low + (sites - 1) * step;
+    cfg.frequenciesPerSign = sites;
+    cfg.eligibleQMin = 1. / 2100.;
+    cfg.eligibleQMax = std::max(1. / 75., cfg.qMax);
     unsigned second=sites;
     for (unsigned i=0;i<sites;++i) {
       if (std::abs(static_cast<int>(i)-static_cast<int>(best))<3) continue;
@@ -479,6 +482,18 @@ namespace mu2e {
     for (unsigned i=0;i<sites;++i)
       if (std::abs(int(i)-int(best))<=1 || std::abs(int(i)-int(second))<=1)
         cfg.trialMask |= 1u << i;
+  }
+
+  static void chooseWindings(jointHelix::Config& cfg, unsigned mode,
+                             std::vector<jointHelix::Hit> const& hits) {
+    if (!mode || hits.size() < 4) return;
+    // A small longitudinal momentum means a large azimuthal turn per mm of z.
+    // Extend the grid from 13 to 25.5 rad/m for the absorber calibration path.
+    // The spacing and the number of peaks passed to the fit stay the same.
+    if (mode == 3)
+      scanWindings<21>(cfg, mode, hits);
+    else
+      scanWindings<11>(cfg, mode, hits);
   }
 
   // The adapter gives every seed a direct parent in the raw straw-hit collection.
