@@ -6,19 +6,19 @@ physics.producers.ConversionFitGroups : {
   useIndices : true
 }
 physics.producers.MergedDeMinus : {
-  module_type : SelectTrackRepresentatives
-  groups : ConversionFitGroups
-  tracks : @local::physics.producers.ConversionFitGroups.TrackCollections
-  pdgId : 11
-  minActiveHits : 12
-  minActiveFraction : 0.8
-  minFitConsistency : 0.001
-  minMomentum : 75.0
-  maxMomentumError : 0.5
-  maxTimeError : 0.9
+  module_type : TrackResolution
+  TrackClusterCollection : ConversionFitGroups
+  ConversionSelection : {
+    TrackCollections : @local::physics.producers.ConversionFitGroups.TrackCollections
+    pdgId : 11
+    minActiveHits : 12
+    minActiveFraction : 0.8
+    minFitConsistency : 0.001
+    minMomentum : 75.0
+    maxMomentumError : 0.5
+    maxTimeError : 0.9
+  }
 }
-physics.producers.MergedDePlus : {
-  @table::physics.producers.MergedDeMinus
-  pdgId : -11
-  minMomentum : 70.0
-}
+physics.producers.MergedDePlus : @local::physics.producers.MergedDeMinus
+physics.producers.MergedDePlus.ConversionSelection.pdgId : -11
+physics.producers.MergedDePlus.ConversionSelection.minMomentum : 70.0

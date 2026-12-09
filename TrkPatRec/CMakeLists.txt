@@ -1,33 +1,25 @@
-cet_make_library(INTERFACE INSTALLED_PATH_BASE Offline
-    SOURCE
-      #inc/KalFinalFit_types.hh
-      inc/RobustHelixFinder_types.hh
-      inc/RobustMultiHelixFinder_types.hh
-      inc/TimeAndPhiClusterFinder_types.hh
-      inc/TrkHitFilter.hh
-    LIBRARIES INTERFACE
+cet_make_library(
+    SOURCE src/JointHelixProducer.cc
+    LIBRARIES PUBLIC
+      Offline::BFieldGeom
+      Offline::CalorimeterGeom
+      Offline::GeometryService
+      Offline::Mu2eUtilities
+      Offline::RecoDataProducts
+      Offline::TrackerGeom
+      art::Framework_Core
+      art::Framework_Principal
+      fhiclcpp::types
 )
 
 cet_build_plugin(JointHelixFinder art::module
     REG_SOURCE src/JointHelixFinder_module.cc
-    LIBRARIES REG
-      Offline::BFieldGeom
-      Offline::CalorimeterGeom
-      Offline::GeometryService
-      Offline::Mu2eUtilities
-      Offline::RecoDataProducts
-      Offline::TrackerGeom
+    LIBRARIES REG Offline::TrkPatRec
 )
 
 cet_build_plugin(MixedCaloJointFinder art::module
     REG_SOURCE src/MixedCaloJointFinder_module.cc
-    LIBRARIES REG
-      Offline::BFieldGeom
-      Offline::CalorimeterGeom
-      Offline::GeometryService
-      Offline::Mu2eUtilities
-      Offline::RecoDataProducts
-      Offline::TrackerGeom
+    LIBRARIES REG Offline::TrkPatRec
 )
 
 cet_build_plugin(MergeTimeClusterHits art::module

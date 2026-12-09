@@ -2,6 +2,10 @@
 
 The joint finder fits a circle and a winding rate to straw hits from one time group. `MixedCaloJointFinder` first scores 11 winding rates and refines candidates near two peaks. If enough unused hits remain, the ordinary Online and Offline profiles can form a second track. When two candidates compete for one calorimeter cluster, the closest compatible helix gets that measurement.
 
+Both art module names use the same implementation in `TrkPatRec/src/JointHelixProducer.cc`. The `MixedCaloJointFinder` name always declares the `mixedStrawClusters` product. The `JointHelixFinder` name declares it when the second-track search is enabled. The job profile selects the winding search.
+
+The antiproton profile searches hits left over from the first helix when `findMultipleHelices` is enabled. Archived configurations may specify `fitMixedPair: false`. The separate experimental simultaneous fit was retired. Jobs that explicitly request it report a configuration error.
+
 ## Selecting a profile
 
 Include the following file with the job's other prologs.
@@ -31,6 +35,10 @@ The three profiles share seven overrides. Four choose the search mode, fallback 
 In `HelixFilter`, each helicity selection can specify a `strawCuts` table. With this table, the filter scores the individual straws in place of the stored transverse and longitudinal fit scores. For example, `strawCuts.minHitsWithoutCalo: 11` requires a matching calorimeter cluster for a seed with fewer than 11 non-outlier hits. Omitting the table selects the standard helix cuts.
 
 In the conversion paths, `TriggerInfoToCollections.triggerInfoName` identifies the helix filter and `copyHelicesFrom` names its input seed collection. KinKal receives one copy of each passing seed in filter order, with the original hit and time-cluster references. Jobs that omit `copyHelicesFrom` retain the standard pointer collections.
+
+## Choosing an Offline fit
+
+`ConversionFitGroups` groups fits that share straw hits. For each charge, `TrackResolution` applies the cuts in its optional `ConversionSelection` table and keeps the passing fit with the most active straw hits. Ties go to the first configured input collection, then the earliest fit in that collection. Groups with no passing fit contribute no conversion candidate. Without the table, the module uses its usual fit-consistency ranking and optional calorimeter preference.
 
 ## Tuning and validation
 
