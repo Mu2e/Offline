@@ -5,6 +5,7 @@
 
 // Framework
 #include "fhiclcpp/types/Atom.h"
+#include "fhiclcpp/types/OptionalAtom.h"
 #include "canvas/Utilities/InputTag.h"
 #include "canvas/Persistency/Common/Ptr.h"
 #include "art/Framework/Core/EDProducer.h"
@@ -34,6 +35,8 @@ namespace mu2e {
       using  Name    = fhicl::Name;
       using  Comment = fhicl::Comment;
       fhicl::Atom<art::InputTag> tag { Name("triggerInfoName") , Comment("Trigger info (collection) tag")};
+      fhicl::OptionalAtom<art::InputTag> copyHelicesFrom { Name("copyHelicesFrom"),
+        Comment("Copy passing helices from this seed collection for KinKal. Requires a single filter triggerInfoName.") };
       fhicl::Atom<int>         debug { Name("debugLevel")      , Comment("Debug Level"), 0};
     };
 
@@ -41,6 +44,7 @@ namespace mu2e {
     explicit     TriggerInfoToCollections(const Parameters& conf);
     void         produce(art::Event& evt) override;
 
+    void         collectHelices(const TriggerInfo& info, HelixSeedPtrCollection& hlxCol);
     void         fillContainers(const TriggerInfo& info,
                                 KalSeedPtrCollection&         trkCol,
                                 HelixSeedPtrCollection&       hlxCol,
@@ -60,19 +64,35 @@ namespace mu2e {
   private:
     art::InputTag _tag;
     int           _debug;
+    art::InputTag _helixSource;
+    bool          _copyHelices;
   };
 
   TriggerInfoToCollections::TriggerInfoToCollections(const Parameters& config) :
     art::EDProducer{config}
     , _tag(config().tag())
     , _debug(config().debug())
+    , _copyHelices(config().copyHelicesFrom(_helixSource))
   {
+    if (_copyHelices) {
+      consumes<TriggerInfo>(_tag);
+      consumes<HelixSeedCollection>(_helixSource);
+      produces<HelixSeedCollection>();
+      return;
+    }
     produces<KalSeedPtrCollection        >();
     produces<HelixSeedPtrCollection      >();
     produces<TimeClusterPtrCollection    >();
     produces<CaloClusterPtrCollection    >();
     produces<CaloTrigSeedPtrCollection   >();
     produces<CosmicTrackSeedPtrCollection>();
+  }
+
+  // KinKal copies and pointer output use the same first-occurrence order.
+  void TriggerInfoToCollections::collectHelices(const TriggerInfo& info, HelixSeedPtrCollection& hlxCol) {
+    for(auto ptr : info.helixes()) {
+      if(!included(ptr, hlxCol)) hlxCol.push_back(ptr);
+    }
   }
 
   // Fill the output Ptr collections from a TriggerInfo object
@@ -87,9 +107,7 @@ namespace mu2e {
     for(auto ptr : info.tracks()) {
       if(!included(ptr, trkCol)) trkCol.push_back(ptr);
     }
-    for(auto ptr : info.helixes()) {
-      if(!included(ptr, hlxCol)) hlxCol.push_back(ptr);
-    }
+    collectHelices(info, hlxCol);
     for(auto ptr : info.hitClusters()) {
       if(!included(ptr, tclCol)) tclCol.push_back(ptr);
     }
@@ -105,6 +123,20 @@ namespace mu2e {
   }
 
   void TriggerInfoToCollections::produce(art::Event& event) {
+    if (_copyHelices) {
+      auto info = event.getValidHandle<TriggerInfo>(_tag);
+      auto source = event.getValidHandle<HelixSeedCollection>(_helixSource);
+      auto seeds = std::make_unique<HelixSeedCollection>();
+      HelixSeedPtrCollection selected;
+      collectHelices(*info, selected);
+      for (auto const& ptr : selected) {
+        if (ptr.isNull() || !ptr.isAvailable() || ptr.id() != source.id() || ptr.key() >= source->size())
+          throw cet::exception("BADINPUTS") << "Invalid helix in " << _tag << ", expected seed from " << _helixSource;
+        seeds->push_back(*ptr);
+      }
+      event.put(std::move(seeds));
+      return;
+    }
     std::unique_ptr<KalSeedPtrCollection        > trkCol(new KalSeedPtrCollection        );
     std::unique_ptr<HelixSeedPtrCollection      > hlxCol(new HelixSeedPtrCollection      );
     std::unique_ptr<TimeClusterPtrCollection    > tclCol(new TimeClusterPtrCollection    );

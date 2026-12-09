@@ -26,6 +26,12 @@ Make this assignment before taking any downstream FHiCL copies of that producer.
 
 The three profiles share seven overrides. Four choose the search mode, fallback grid, number of starting guesses and early hit-support check. Three configure the additional calorimeter-supported seed collection. Six fields specify each profile's input collections, momentum coverage and second-track behavior. The remaining values follow the compiled defaults. To see the full configuration, run `mu2e --print-description MixedCaloJointFinder` in the built release.
 
+## Passing a joint seed to KinKal
+
+In `HelixFilter`, each helicity selection can specify a `strawCuts` table. With this table, the filter scores the individual straws in place of the stored transverse and longitudinal fit scores. For example, `strawCuts.minHitsWithoutCalo: 11` requires a matching calorimeter cluster for a seed with fewer than 11 non-outlier hits. Omitting the table selects the standard helix cuts.
+
+In the conversion paths, `TriggerInfoToCollections.triggerInfoName` identifies the helix filter and `copyHelicesFrom` names its input seed collection. KinKal receives one copy of each passing seed in filter order, with the original hit and time-cluster references. Jobs that omit `copyHelicesFrom` retain the standard pointer collections.
+
 ## Tuning and validation
 
 1. Keep the 11-rate scan and the two-peak selection fixed. Start from the profiles above. Hold Offline fixed while testing an Online change. Compare December APR and the current joint profile on the same input events, conditions, trigger menu and prescales.
