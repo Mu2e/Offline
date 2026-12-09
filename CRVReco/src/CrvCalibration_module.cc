@@ -5,7 +5,6 @@
 // Original Author: Ralf Ehrlich
 
 #include "Offline/CosmicRayShieldGeom/inc/CosmicRayShield.hh"
-#include "Offline/CRVConditions/inc/CRVCalib.hh"
 #include "Offline/CRVConditions/inc/CRVOrdinal.hh"
 #include "Offline/GeometryService/inc/GeomHandle.hh"
 #include "Offline/ProditionsService/inc/ProditionsHandle.hh"
@@ -28,7 +27,6 @@
 #include <TMath.h>
 #include <TH1F.h>
 #include <TF1.h>
-#include <TTree.h>
 #include <TSpectrum.h>
 
 namespace mu2e
@@ -43,8 +41,11 @@ namespace mu2e
       using Comment=fhicl::Comment;
       fhicl::Atom<std::string> crvRecoPulsesModuleLabel{Name("crvRecoPulsesModuleLabel"), Comment("module label of the input CrvRecoPulses")};
       fhicl::Atom<bool>        useNZS{Name("useNZS"), Comment("use NZS data"), false};
+      fhicl::Atom<int>         histBinsPedestal{Name("histBinsPedestal"), Comment("pedestal histogram bins"), 2000};
       fhicl::Atom<int>         histBinsPulseArea{Name("histBinsPulseArea"), Comment("pulseArea histogram bins"), 300};
       fhicl::Atom<int>         histBinsPulseHeight{Name("histBinsPulseHeight"), Comment("pulseHeight histogram bins"), 300};
+      fhicl::Atom<double>      histMinPedestal{Name("histMinPedestal"), Comment("start range of pedestal histogram"), 1950.0};
+      fhicl::Atom<double>      histMaxPedestal{Name("histMaxPedestal"), Comment("end range of pedestal histogram"), 2150.0};
       fhicl::Atom<double>      histMaxPulseArea{Name("histMaxPulseArea"), Comment("end range of pulseArea histogram"), 3000.0};
       fhicl::Atom<double>      histMaxPulseHeight{Name("histMaxPulseHeight"), Comment("end range of pulseArea histogram"), 150.0};
       fhicl::Atom<double>      fitRangeStart{Name("fitRangeStart"), Comment("low end of the 1PE fit range as fraction of peak"), 0.8};
@@ -77,8 +78,8 @@ namespace mu2e
     private:
     std::string        _crvRecoPulsesModuleLabel;
     bool               _useNZS;
-    int                _histBinsPulseArea, _histBinsPulseHeight;
-    double             _histMaxPulseArea, _histMaxPulseHeight;
+    int                _histBinsPedestal, _histBinsPulseArea, _histBinsPulseHeight;
+    double             _histMinPedestal, _histMaxPedestal, _histMaxPulseArea, _histMaxPulseHeight;
     double             _fitRangeStart, _fitRangeEnd;
     bool               _use2PE1PEdifference;
     double             _fitRangeStart2PE, _fitRangeEnd2PE;
@@ -89,16 +90,14 @@ namespace mu2e
     double             _spectrumPeakThreshold;
     double             _maxFitDifferencePulseArea, _maxFitDifferencePulseHeight;
     std::string        _tmpDBfileName;
+    std::vector<TH1F*> _pedestalHists;
     std::vector<TH1F*> _calibHistsPulseArea;
     std::vector<TH1F*> _calibHistsPulseHeight;
-
-    ProditionsHandle<CRVCalib> _calib_h;
-
-    std::vector<double> _pedestals;
-    bool                _first{true};
+    bool               _first{true};
 
     mu2e::ProditionsHandle<mu2e::CRVOrdinal> _channelMap_h;
     std::unordered_set<size_t>               _invalidChannels;
+    int                                      _failedPedestal{0};
     int                                      _failedCalibHeight{0};
     int                                      _failedCalibArea{0};
   };
@@ -108,8 +107,11 @@ namespace mu2e
     art::EDAnalyzer(conf),
     _crvRecoPulsesModuleLabel(conf().crvRecoPulsesModuleLabel()),
     _useNZS(conf().useNZS()),
+    _histBinsPedestal(conf().histBinsPedestal()),
     _histBinsPulseArea(conf().histBinsPulseArea()),
     _histBinsPulseHeight(conf().histBinsPulseHeight()),
+    _histMinPedestal(conf().histMinPedestal()),
+    _histMaxPedestal(conf().histMaxPedestal()),
     _histMaxPulseArea(conf().histMaxPulseArea()),
     _histMaxPulseHeight(conf().histMaxPulseHeight()),
     _fitRangeStart(conf().fitRangeStart()),
@@ -135,9 +137,9 @@ namespace mu2e
 
     GeomHandle<CosmicRayShield> CRS;
     const std::vector<std::shared_ptr<CRSScintillatorBar> > &counters = CRS->getAllCRSScintillatorBars();
+    _pedestalHists.reserve(counters.size()*CRVId::nChanPerBar);
     _calibHistsPulseArea.reserve(counters.size()*CRVId::nChanPerBar);
     _calibHistsPulseHeight.reserve(counters.size()*CRVId::nChanPerBar);
-    _pedestals.resize(counters.size()*CRVId::nChanPerBar);
 
     art::ServiceHandle<art::TFileService> tfs;
     for(size_t barIndex=0; barIndex<counters.size(); ++barIndex)
@@ -146,13 +148,15 @@ namespace mu2e
       {
         //produce histograms also for non-existing channels to get a continuously running index
         size_t channelIndex=barIndex*CRVId::nChanPerBar + SiPM;
+        _pedestalHists.emplace_back(tfs->make<TH1F>(Form("crvPedestalHist_%lu",channelIndex),
+                                                 Form("crvPedestalHist_%lu",channelIndex),
+                                                 _histBinsPedestal,_histMinPedestal,_histMaxPedestal));
         _calibHistsPulseArea.emplace_back(tfs->make<TH1F>(Form("crvCalibrationHistPulseArea_%lu",channelIndex),
                                                  Form("crvCalibrationHistPulseArea_%lu",channelIndex),
                                                  _histBinsPulseArea,0,_histMaxPulseArea));
         _calibHistsPulseHeight.emplace_back(tfs->make<TH1F>(Form("crvCalibrationHistPulseHeight_%lu",channelIndex),
                                                  Form("crvCalibrationHistPulseHeight_%lu",channelIndex),
                                                  _histBinsPulseHeight,0,_histMaxPulseHeight));
-        _pedestals[channelIndex]=0;
       }
     }
   }
@@ -160,12 +164,8 @@ namespace mu2e
   void CrvCalibration::endJob()
   {
     art::ServiceHandle<art::TFileService> tfs;
-    TTree *treePedestal = tfs->make<TTree>("crvPedestals","crvPedestals");
-    size_t channel;
-    double pedestal;
-    treePedestal->Branch("channel", &channel);
-    treePedestal->Branch("pedestal", &pedestal);
 
+    TF1 funcPedestal("pedestal", "gaus");
     TF1 function("calibPeak1PE","gaus");
     TF1 function2PE("calibPeak2PE","gaus");
     TSpectrum spectrum(_spectrumNPeaks);
@@ -176,11 +176,30 @@ namespace mu2e
     outputFile<<"TABLE CRVSiPM"<<std::endl;
     outputFile<<"#channel,pedestal,calibPulseHeight,calibPulseArea"<<std::endl;
 
-    for(channel=0; channel<_pedestals.size(); ++channel)
+    for(size_t channel=0; channel<_pedestalHists.size(); ++channel)
     {
       TH1F *hist;
-      double calibValue[2]={-1,-1};
-      for(int i=0; i<2; ++i) //loop over hisograms with pulse areas and pulse heights
+      double pedestal=-1;  //real pedestals are always positive
+      double calibValue[2]={-1,-1}; //read calibration constants are always positive
+
+      //histogram for pedestal
+      //updates the preliminary pedestal found before by using the adjusted pedestals from the RecoPulseFinder
+      hist=_pedestalHists.at(channel);
+      if(hist->Integral(1,hist->GetNbinsX())>=100) //need a minimum number of entries
+      {
+        int maxbinPedestal = hist->GetMaximumBin();
+        double peakPedestal = hist->GetBinCenter(maxbinPedestal);
+        funcPedestal.SetRange(peakPedestal-4,peakPedestal+4);
+        funcPedestal.SetParameter(1,peakPedestal);
+        //fit needs L option to allow empty bins in between that are due to the discrete nature of the ADC samples
+        if(hist->Fit(&funcPedestal,"LQR")==0)  //check if fit failed
+        {
+          pedestal=funcPedestal.GetParameter(1);
+        }
+      }
+
+      //histograms with pulse height calibration (0) and pulse area calibration (1)
+      for(int i=0; i<2; ++i)
       {
         if(i==1) hist=_calibHistsPulseArea.at(channel);
         else hist=_calibHistsPulseHeight.at(channel);
@@ -196,12 +215,11 @@ namespace mu2e
         else calibValue[i]=OnePEpeak;
       }
 
-      pedestal=_pedestals.at(channel);
       outputFile<<channel<<","<<pedestal<<","<<calibValue[0]<<","<<calibValue[1]<<std::endl;  //write to DB text file
-      treePedestal->Fill(); //fill tree
 
       if(!_invalidChannels.count(channel)) //ignore channels that don't exist
       {
+        if(pedestal<0) ++_failedPedestal;
         if(calibValue[0]<0) ++_failedCalibHeight;
         if(calibValue[1]<0) ++_failedCalibArea;
       }
@@ -209,6 +227,7 @@ namespace mu2e
 
     outputFile.close();
 
+    if(_failedPedestal) mf::LogError("CrvCalibration") << "Found " << _failedPedestal << " channels for which no pedestal could be found." << std::endl;
     if(_failedCalibHeight) mf::LogError("CrvCalibration") << "Found " << _failedCalibHeight << " channels for which no height calibration constant could be found." << std::endl;
     if(_failedCalibArea) mf::LogError("CrvCalibration") << "Found " << _failedCalibArea << " channels for which no area calibration constant could be found." << std::endl;
   }
@@ -218,16 +237,14 @@ namespace mu2e
     art::Handle<CrvRecoPulseCollection> crvRecoPulseCollection;
     if(!event.getByLabel(_crvRecoPulsesModuleLabel,(_useNZS?"NZS":""),crvRecoPulseCollection)) return;
 
-    //find pedestals and time offsets from first event
-    //need to assume that this is only used for calibration runs where both values stay constant over the entire run
+    //find the invalid channels from first event
+    //need to assume that this list stays constant over the entire run
     if(_first)
     {
       _first=false;
-      auto const& calib = _calib_h.get(event.id());
       auto const& channelMap = _channelMap_h.get(event.id());
-      for(size_t channel=0; channel<_pedestals.size(); ++channel)
+      for(size_t channel=0; channel<_pedestalHists.size(); ++channel)
       {
-        _pedestals[channel] = calib.pedestal(channel);
         if(!channelMap.onlineExists(channel)) _invalidChannels.insert(channel);
       }
     }
@@ -244,6 +261,7 @@ namespace mu2e
       int SiPM = iter->GetSiPMNumber();
       int channelIndex=barIndex*CRVId::nChanPerBar+SiPM;
 
+      _pedestalHists.at(channelIndex)->Fill(iter->GetPedestal());
       _calibHistsPulseArea.at(channelIndex)->Fill(iter->GetPulseBeta()*iter->GetPulseHeight()*TMath::E());
       _calibHistsPulseHeight.at(channelIndex)->Fill(iter->GetPulseHeight());
     }

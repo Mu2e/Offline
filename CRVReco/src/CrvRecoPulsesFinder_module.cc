@@ -321,6 +321,14 @@ namespace mu2e
         pedestalFromDB=false;
       }
 
+      //if pedestal<0, there was no valid pedestal in the database and none of the adjustments above found one
+      //use first ADC sample instead
+      if(pedestal<0)
+      {
+        pedestal=ADCs.at(0);
+        pedestalFromDB=false;
+      }
+
       //global pedestal adjustment
       pedestal+=_pedestalOffset;
       if(_pedestalOffset!=0) pedestalFromDB=false;

@@ -1,3 +1,8 @@
+#This fcl file produces the dark counts (no other types of hits) for the SiPMs in the extracted geometry.
+#It runs the full simulation chain followed by reco/calibration steps which are the same that are used for real data.
+#It requires no input file. Run it e.g. as
+#mu2e -c Offline/CRVResponse/test/darkcounts.fcl -n 100000
+
 #include "Offline/fcl/standardServices.fcl"
 #include "Production/JobConfig/common/prolog.fcl"
 #include "Production/JobConfig/primary/prolog.fcl"
@@ -33,7 +38,8 @@ physics:
   }
 
   TriggerPath :  [ @sequence::CommonMC.DigiSim, @sequence::CrvDAQPackage.CrvDAQSequence, CrvRecoPulses]
-  EndPath : [ Output, CrvCalibration ]
+  #EndPath : [ Output, CrvCalibration ]
+  EndPath : [ CrvCalibration ]
   trigger_paths : [ TriggerPath ]
   end_paths : [ EndPath ]
 }
@@ -54,8 +60,8 @@ physics.producers.EWMProducer.SpillType                        : 1 #onspill
 physics.producers.CrvPhotons.crvStepModuleLabels               : [] #no input steps
 physics.producers.CrvPhotons.crvStepProcessNames               : []
 physics.producers.CrvWaveforms.minVoltage                      : 0.00196  //1.96mV (corresponds to 4.5 ADC counts - reproducing real calibration runs)
-physics.producers.CrvRecoPulses.minPedestalDifference          : -3.0     //prevents smeared-out calibration plots for some channels
-physics.producers.CrvRecoPulses.maxPedestalDifference          :  3.0     //prevents smeared-out calibration plots for some channels
+physics.producers.CrvRecoPulses.minPedestalDifference          : -10000.0 //ignore pedestal DB value
+physics.producers.CrvRecoPulses.maxPedestalDifference          :  10000.0 //ignore pedestal DB value
 physics.producers.CrvRecoPulses.minAdjustedPedestalDifference  : -10000.0
 physics.producers.CrvRecoPulses.maxAdjustedPedestalDifference  :  10000.0
 physics.producers.CrvRecoPulses.maxPulseLength                 : 12       //only use single hit pulses for dark count calibration
@@ -64,6 +70,10 @@ physics.producers.CrvRecoPulses.pedestalUndershootThreshold    :  10000.0 //forc
 physics.producers.CrvRecoPulses.minADCdifference               :  7.0     //minimum ADC difference above pedestal to be considered for reconstruction
 physics.producers.CrvRecoPulses.defaultBeta                    : 10.0
 physics.producers.CrvRecoPulses.ignoreChannels                 :  false
+#physics.producers.CrvRecoPulses.pedestalAdjustmentFactorSample11 : 0.015  #use 0.015 instead of the default 0.012
+                                                                           #to have the pedestal come out exactly at 100.0 instead of 0.04 too low
+physics.analyzers.CrvCalibration.histMinPedestal               :    0.0
+physics.analyzers.CrvCalibration.histMaxPedestal               :  200.0
 physics.analyzers.CrvCalibration.tmpDBfileName                 : "calibrationExtracted.txt"
 
 services.SeedService.baseSeed     : @local::Common.BaseSeed
