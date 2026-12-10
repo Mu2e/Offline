@@ -44,7 +44,7 @@ physics : {
       ZMax : 40310.30
       PhotonLines : [1809.0, 844.0, 347.0] # keV
       PhotonLineHalfWidth : 20.0           # keV
-      PhotonLineBinWidth : 1.0             # keV
+      PhotonLineBinWidth : 0.2             # keV
     }
   }
   plotPath : [VDPlots]
