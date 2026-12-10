@@ -1,0 +1,61 @@
+// Run 1A CRV (crv_counters_run1a_v01.txt) with its five most downstream CRV-T modules moved from the DS hatch
+// blocks to directly above the DS.
+//
+// Design study, not installed hardware. The five modules (T1 modules 16 and 17, and the three T2 modules) go on
+// the concrete support of reduced_ExtShieldDownstream_v06_crvds.txt (two 3 ft walls, 162 in high, with five
+// H blocks across them), above the stopping target, below the hatch blocks. They sit on 1 in spacers on the
+// H blocks: module bottom (strongback) at y = 2285.4 mm (181 in above the pit floor at y = -2312 mm). They cover
+// Mu2e z = 2895-7150 mm (detector z = -7276 to -3021 mm); the strongbacks end at the downstream end of the roof.
+//
+// T1 is split into T1 (the 15 modules that stay on the hatch blocks) and T3 (its last two, moved; sector names
+// must be CRV surfaces known to DataProducts/inc/SurfaceId.hh). The sectors
+// keep the order of run1a_v01, so every counter keeps its index and every channel its number: the channel map
+// (CRVConditions/data/run1a_v01.txt, selected by crs.name) and the run1a_v01 condition tables apply unchanged.
+// crs.name therefore stays run1a_v01.
+//
+// This geometry requires CRVResponse/fcl/epilog_run1a_ds_v01.fcl and CRVReco/fcl/epilog_run1a_ds_v01.fcl
+// (three sectors) in place of the run1a_v01 epilogs.
+
+#include "Offline/Mu2eG4/geom/crv_counters_run1a_v01.txt"
+
+int   crs.nSectors = 3;
+
+vector<string> crs.sectorNames = {
+                       "T1",    //0   CRV-T modules on the hatch blocks (1.8mm fibers)
+                       "T3",    //1   CRV-T modules above the DS (1.8mm fibers, T1 modules 16 and 17 of run1a_v01)
+                       "T2"     //2   CRV-T modules above the DS (1.4mm fibers, the T2 modules of run1a_v01)
+                      };
+
+double          crs.scintillatorBarLengthT3    =  6000; //1
+int             crs.nModulesT1                   =   15;  //0
+int             crs.nModulesT3                 =    2;  //1
+int             crs.nCountersPerModuleT3       =   16;  //1
+
+// first counter of layer 0: y = 2285.4 mm (strongback bottom) + 12.7 mm (strongback) + 9.9 mm (half counter);
+// z such that the strongback (layer 0) of the 5th module ends at Mu2e z = 7150 mm:
+// 7150 - 25.67 (half counter) - 822.84 (module width) - 4 x 826.5 (module pitch) + 25.67 = 3046.83;
+// T2 follows T3 after two module pitches.
+vector<double>  crs.firstCounterT3      =  {-3904.00,    2308.00,  3046.83}; //1 //in mu2e coordinates
+vector<double>  crs.firstCounterT2        =  {-3904.00,    2308.00,  4699.83}; //2
+
+vector<double>  crs.layerDirectionT3   =  {0, 1, 0};  //1
+vector<double>  crs.offsetDirectionT3  =  {0, 0, -1}; //1
+vector<double>  crs.gapDirectionT3     =  {0, 0, 1};  //1
+
+bool crs.sipmsAtSide0T3  = true;  //1
+bool crs.sipmsAtSide1T3  = true;  //1
+
+// T3 and T2 form one coincidence group above the DS, with sector type 3 (as CRV-T in Run 2), apart from the
+// modules on the hatch blocks
+int crs.precedingSectorForT3  = -1;  //1
+int crs.precedingSectorForT2    =  1;  //2
+int crs.sectorTypeT3          =  3;  //1
+int crs.sectorTypeT2            =  3;  //2
+
+int crs.FEBBoxesAtSide0T3  = 0; //1
+int crs.FEBBoxesAtSide1T3  = 0; //1
+
+// This tells emacs to view this file in c++ mode.
+// Local Variables:
+// mode:c++
+// End:
