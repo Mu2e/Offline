@@ -12,6 +12,7 @@
 #include "Offline/Mu2eKinKal/inc/KKShellXing.hh"
 #include "Offline/Mu2eKinKal/inc/KKCaloHit.hh"
 #include "Offline/DataProducts/inc/SurfaceId.hh"
+#include "Offline/RecoDataProducts/inc/TrkFitFlag.hh"
 #include "KinKal/Geometry/Intersection.hh"
 #include <string>
 #include <tuple>
@@ -79,55 +80,42 @@ namespace mu2e {
       KKTrack(KKTrack<KTRAJ> const& rhs, CloneContext& context): KinKal::Track<KTRAJ>(rhs, context),
           tpart_(rhs.fitParticle()),
           shclusterer_(rhs.strawHitClusterer()),
-          strawhits_(rhs.strawHits()),
-          strawxings_(rhs.strawXings()),
-          calohits_(rhs.caloHits()),
+          flag_(rhs.flag_),
           inters_(rhs.intersections()),
           extrapfails_(rhs.extrapolationFailures()),
           rangedout_(rhs.rangedOut()){
-        // hits and crossings were reallocated into the base copy; here,
-        // we propagate references to those reallocations to the subclass
-        this->remap_pointer_collection(strawhits_, this->hits(), context);
-        this->remap_pointer_collection(calohits_, this->hits(), context);
-        this->remap_pointer_collection(strawxings_, this->exings(), context);
-        // noncontained crossings and clusters are not stored in
-        // the base, so we are responsible for reallocations here
-        this->clone_pointer_collection(ipaxings_, rhs.IPAXings(), context);
-        this->clone_pointer_collection(stxings_, rhs.STXings(), context);
-        this->clone_pointer_collection(crvxings_, rhs.CRVXings(), context);
-        this->clone_pointer_collection(matcylxings_, rhs.materialCylXings(), context);
-        this->clone_pointer_collection(matrecxings_, rhs.materialPlaneXings(), context);
-        this->clone_pointer_collection(calomatcylxings_, rhs.caloMaterialCylXings(), context);
-        this->clone_pointer_collection(calomatrecxings_, rhs.caloMaterialPlaneXings(), context);
-        this->clone_pointer_collection(strawhitclusters_, rhs.strawHitClusters(), context);
+        // The fit effects (Measurement, Material) in the base copy refer to their hits and Xings through
+        // the memoized CloneContext::get, keyed on the ORIGINAL objects. Looking up the original pointers
+        // here returns those same clones, so the subclass collections share objects with the fit.
+        this->remap_pointer_collection<MEAS>(strawhits_, rhs.strawHits(), context);
+        this->remap_pointer_collection<MEAS>(calohits_, rhs.caloHits(), context);
+        this->remap_pointer_collection<MEAS>(paramhits_, rhs.paramHits(), context);
+        this->remap_pointer_collection<MEAS>(strawhitclusters_, rhs.strawHitClusters(), context);
+        this->remap_pointer_collection<EXING>(strawxings_, rhs.strawXings(), context);
+        this->remap_pointer_collection<EXING>(ipaxings_, rhs.IPAXings(), context);
+        this->remap_pointer_collection<EXING>(stxings_, rhs.STXings(), context);
+        this->remap_pointer_collection<EXING>(crvxings_, rhs.CRVXings(), context);
+        this->remap_pointer_collection<EXING>(matcylxings_, rhs.materialCylXings(), context);
+        this->remap_pointer_collection<EXING>(matrecxings_, rhs.materialPlaneXings(), context);
+        this->remap_pointer_collection<EXING>(calomatcylxings_, rhs.caloMaterialCylXings(), context);
+        this->remap_pointer_collection<EXING>(calomatrecxings_, rhs.caloMaterialPlaneXings(), context);
       }
 
       template<typename T>
       using PtrVector = std::vector< std::shared_ptr<T> >;
-      template<typename T, typename U>
-      void remap_pointer_collection(PtrVector<T>& lhs, const PtrVector<U>& rhs,
-                                    CloneContext& context){
-        lhs.clear();
-        lhs.reserve(rhs.size());
-        for (const auto& item: rhs){
-          auto realloc = context.get(item);
-          auto casted = dynamic_pointer_cast<T>(realloc);
-          if (casted){
-            lhs.push_back(casted);
-          }
-        }
-      }
-      template<typename T, typename U>
-      void clone_pointer_collection(PtrVector<T>& lhs, const PtrVector<U>& rhs,
+      // Fill lhs with the memoized clones of the original objects in rhs. The lookup goes through the
+      // KinKal base type BASE (Hit or ElementXing), the same type the fit effects use, so each original
+      // maps to one clone whose stored pointer has the type it was stored with.
+      template<typename BASE, typename T>
+      void remap_pointer_collection(PtrVector<T>& lhs, const PtrVector<T>& rhs,
                                     CloneContext& context){
         lhs.clear();
         lhs.reserve(rhs.size());
         for (const auto& ptr: rhs){
-          auto realloc = ptr->clone(context);
-          auto casted = dynamic_pointer_cast<T>(realloc);
+          auto realloc = context.get(std::static_pointer_cast<BASE>(ptr));
+          auto casted = std::dynamic_pointer_cast<T>(realloc);
           if (!casted){
-            std::string msg = "mistyped pointee";
-            throw cet::exception("KKTrack") << msg << std::endl;
+            throw cet::exception("KKTrack") << "mistyped pointee in clone" << std::endl;
           }
           lhs.push_back(casted);
         }

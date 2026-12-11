@@ -119,6 +119,8 @@ namespace mu2e {
           KKTRK& kktrk) const;
       // sample the fit at the specificed surfaces
       void sampleFit(KKTRK& kktrk) const;
+      // numerically compute unbiased straw hit information by refitting
+      void unbiasStrawHits(Config const& uconfig, KKTRK& kktrk) const;
       // save the complete fit trajectory as a seed
       KalSeed createSeed(KKTRK const& kktrk, TrkFitFlag const& seedflag, Calorimeter const& calo, Tracker const& nominalTracker, TrackerStatus const& trackerStatus) const;
       TimeRange range(KKSTRAWHITCOL const& strawhits, KKCALOHITCOL const& calohits, KKSTRAWXINGCOL const& strawxings) const; // time range from a set of hits and element Xings
@@ -794,12 +796,16 @@ namespace mu2e {
     if (saveHitCalib_)
       kseed._hitcalibs.reserve(kktrk.strawHits().size());
     for(auto const& strawhit : kktrk.strawHits() ) {
-      auto udres = strawhit->residual(Mu2eKinKal::dresid);
-      auto utres = strawhit->residual(Mu2eKinKal::tresid);
-      auto ulres = strawhit->residual(Mu2eKinKal::lresid);
+      // use numerically unbiased information if it was computed, otherwise unbias analytically
+      auto const& numunbiased = strawhit->numericalUnbiased();
+      auto udres = numunbiased ? numunbiased->uresids_[Mu2eKinKal::dresid] : strawhit->residual(Mu2eKinKal::dresid);
+      auto utres = numunbiased ? numunbiased->uresids_[Mu2eKinKal::tresid] : strawhit->residual(Mu2eKinKal::tresid);
+      auto ulres = numunbiased ? numunbiased->uresids_[Mu2eKinKal::lresid] : strawhit->residual(Mu2eKinKal::lresid);
+      auto utpdata = numunbiased ? numunbiased->utpdata_ : strawhit->unbiasedClosestApproach().tpData();
+      auto uwhstate = numunbiased ? numunbiased->uwhstate_ : strawhit->hitState(); // when numerical store unbiased hit state, should store separately TODO
       kseed._hits.emplace_back(strawhit->strawHitIndex(),strawhit->hit(),
           strawhit->closestApproach().tpData(),
-          strawhit->unbiasedClosestApproach().tpData(),
+          utpdata,
           utres, udres, ulres,
           strawhit->refResidual(Mu2eKinKal::tresid),
           strawhit->refResidual(Mu2eKinKal::dresid),
@@ -812,6 +818,7 @@ namespace mu2e {
             strawhit->refResidual(Mu2eKinKal::dresid),
             strawhit->refResidual(Mu2eKinKal::lresid),
             strawhit->dRdX(Mu2eKinKal::dresid),
+            uwhstate,
             strawhit->closestApproach().tpData());
       }
     }
@@ -1019,6 +1026,59 @@ namespace mu2e {
     }
     // sort by time TODO
   }
+
+  template <class KTRAJ> void KKFit<KTRAJ>::unbiasStrawHits(Config const& uconfig, KKTRK& kktrk) const {
+    if(!kktrk.fitStatus().usable())return;
+    // use the track's BField correction settings, so the existing domains (and trajectory pieces) are reused
+    Config config(uconfig);
+    config.bfcorr_ = kktrk.config().bfcorr_;
+    config.tol_ = kktrk.config().tol_;
+    MEASCOL nohits;
+    EXINGCOL noexings;
+    auto const& strawhits = kktrk.strawHits();
+    unsigned nfail(0);
+    for(size_t ihit=0; ihit < strawhits.size(); ++ihit){
+      auto const& strawhit = strawhits[ihit];
+      // inactive hits don't contribute to the nominal fit, so it is already unbiased WRT them
+      if(!strawhit->hitState().active() || !strawhit->closestApproach().usable())continue;
+      // refit a copy of the track with this hit excluded.  The hit's straw material stays in the fit
+      CloneContext context;
+      KKTRK utrk(kktrk,context);
+      auto const& ushit = utrk.strawHits().at(ihit);
+      if(ushit->strawHitIndex() != strawhit->strawHitIndex())
+        throw cet::exception("RECO")<<"mu2e::KKFit: cloned StrawHit doesn't match original" << std::endl;
+      ushit->setExcluded(true);
+      // freeze hits that are inactive in the nominal fit, so the refit uses the same hit set
+      for(auto const& sh : utrk.strawHits())
+        if(!sh->hitState().active())sh->setExcluded(true);
+      try {
+        utrk.extend(config,nohits,noexings);
+      } catch (std::exception const& error) {
+        if(print_ > 0)std::cout << "KKFit: unbiasing refit exception " << error.what() << std::endl;
+        ++nfail;
+        continue;
+      }
+      if(utrk.fitStatus().usable() && ushit->closestApproach().usable()){
+        // re-evaluate the excluded hit's state (and so its effective measurement) against the refit trajectory,
+        // using the updaters of the last unbiasing meta-iteration.  This also refreshes the residuals, which
+        // the fit leaves one iteration behind the final reference
+        ushit->updateUnbiasedState(config.schedule().back());
+        KKStrawHitUnbiased unbiased;
+        unbiased.utpdata_ = ushit->closestApproach().tpData();
+        unbiased.uwhstate_ = ushit->hitState();
+        unbiased.uwhstate_.flag_.merge(KKSHFlag::numuresid);
+        // with the hit excluded, its residuals WRT the reference are the unbiased residuals
+        for(size_t ires=0; ires < unbiased.uresids_.size(); ++ires)
+          unbiased.uresids_[ires] = ushit->residual(ires);
+        strawhit->setNumericalUnbiased(unbiased);
+      } else {
+        ++nfail;
+        if(print_ > 0)std::cout << "KKFit: unbiasing refit failed for StrawHit " << strawhit->strawId() << " status " << utrk.fitStatus() << std::endl;
+      }
+    }
+    if(print_ > 0 && nfail > 0)std::cout << "KKFit: " << nfail << " unbiasing refits failed; using analytic unbiasing for those hits" << std::endl;
+  }
+
 
   template <class KTRAJ> void KKFit<KTRAJ>::sampleFit(KKTRK& kktrk) const {
     // translate the sample and extend surface names to actual surfaces using the KinKalGeom.  This should come from the

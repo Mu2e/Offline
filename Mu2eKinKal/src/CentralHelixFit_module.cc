@@ -132,6 +132,7 @@ namespace mu2e {
     fhicl::Table<KKFitConfig> kkfitSettings { Name("KKFitSettings") };
     fhicl::Table<KKConfig> fitSettings { Name("FitSettings") };
     fhicl::Table<KKConfig> extSettings { Name("ExtensionSettings") };
+    fhicl::OptionalTable<KKConfig> unbiasSettings { Name("UnbiasSettings"), Comment("Optional schedule used to compute numerically unbiased StrawHit residuals") };
     fhicl::OptionalTable<KKExtrapConfig> extrapSettings { Name("ExtrapolationSettings") };
     // helix module specific config
   };
@@ -167,6 +168,7 @@ namespace mu2e {
       std::unique_ptr<KinKal::BFieldMap> kkbf_;
       Config config_; // initial fit configuration object
       Config exconfig_; // extension configuration object
+      Config uconfig_; // optional configuration for numerically unbiasing hits
       std::unique_ptr<KKExtrap> extrap_; // extrapolation helper
       bool fixedfield_; //
       double seedMom_;
@@ -231,6 +233,11 @@ namespace mu2e {
       if(settings().modSettings().fixedBField(bz)){
         fixedfield_ = true;
         kkbf_ = std::move(std::make_unique<KKConstantBField>(VEC3(0.0,0.0,bz)));
+      }
+      if(settings().unbiasSettings()){
+        uconfig_ = Mu2eKinKal::makeConfig(*settings().unbiasSettings());
+        if(uconfig_.schedule().size() <= 1)
+          throw cet::exception("RECO")<<"mu2e::CentralHelixFit: UnbiasSettings requires a non-empty schedule with at least two iterations" << endl;
       }
       // setup extrapolation
       if(settings().extrapSettings())extrap_ = make_unique<KKExtrap>(*settings().extrapSettings());
@@ -367,6 +374,7 @@ namespace mu2e {
             kkfit_.extendTrack(exconfig_,*kkbf_, *tracker,*strawresponse, chcol, *calo_h, cc_H, *ktrk );
             goodfit = goodFit(*ktrk);
           }
+          if(goodfit && uconfig_.schedule().size() > 0)kkfit_.unbiasStrawHits(uconfig_,*ktrk);
           // extrapolate as required
           if(goodfit && extrap_){
             extrap_->extrapolate(*ktrk);
