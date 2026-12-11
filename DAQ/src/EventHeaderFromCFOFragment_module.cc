@@ -41,6 +41,7 @@
 #include <cmath>
 #include <memory>
 #include <optional>
+#include <set>
 #include <unordered_map>
 #include <vector>
 
@@ -190,13 +191,19 @@ void art::EventHeaderFromCFOFragment::produce(Event& event) {
 
   // Check for the CFO fragment list
   if(!cfoInstance_.empty()) { // select by product instance name only
+    // DAQ files list one process-history entry per event builder, all with the same process name,
+    // so getMany can return the same product several times: count distinct ProductIDs, not handles
     const auto handles = event.getMany<artdaq::Fragments>(art::ProductInstanceNameSelector{cfoInstance_});
-    if(handles.size() > 1) {
+    std::set<art::ProductID> ids;
+    for(const auto& handle : handles) {
+      if(!handle.isValid()) continue;
+      if(ids.insert(handle.id()).second) cfoFragmentHandle = handle;
+    }
+    if(ids.size() > 1) {
       throw cet::exception("EventHeaderFromCFOFragment")
-        << "Event " << event.id() << ": " << handles.size() << " fragment collections have product instance name '"
+        << "Event " << event.id() << ": " << ids.size() << " distinct fragment collections have product instance name '"
         << cfoInstance_ << "', expected at most one";
     }
-    if(handles.size() == 1 && handles[0].isValid()) cfoFragmentHandle = handles[0];
   } else { // get this specific collection
     event.getByLabel(cfoTag_, cfoFragmentHandle);
   }
