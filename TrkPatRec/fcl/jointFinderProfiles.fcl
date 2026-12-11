@@ -2,6 +2,7 @@
 # Include with the other prologs at the start of the job. Assign the profile after the menu is built.
 BEGIN_PROLOG
 JointRun1ABase: {
+#include "Offline/TrkPatRec/fcl/jointHelixParameters.fcl"
   module_type: MixedCaloJointFinder
   # Winding search and work per cluster
   adaptiveMode: 2  # 11 quick winding rates, refine near two peaks

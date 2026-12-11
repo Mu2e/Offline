@@ -53,21 +53,21 @@ namespace mu2e
       using Name = fhicl::Name;
       using Comment = fhicl::Comment;
       fhicl::Atom<unsigned> minCoreHits{Name("minCoreHits"),
-          Comment("Minimum number of straws within the core chi2 cut"), 8};
+          Comment("Minimum number of straws within the core chi2 cut")};
       fhicl::Atom<double> maxCoreChi2{Name("maxCoreChi2"),
-          Comment("Maximum individual straw chi2 for a core hit"), 9.0};
+          Comment("Maximum individual straw chi2 for a core hit")};
       fhicl::Atom<double> coreChi2Tolerance{Name("coreChi2Tolerance"),
-          Comment("Absolute tolerance at the core chi2 boundary"), 0.001};
+          Comment("Absolute tolerance at the core chi2 boundary")};
       fhicl::Atom<double> maxReducedChi2{Name("maxReducedChi2"),
-          Comment("Maximum reduced chi2 over the straws on the seed"), 8.0};
+          Comment("Maximum reduced chi2 over the straws on the seed")};
       fhicl::Atom<unsigned> minHitsWithoutCalo{Name("minHitsWithoutCalo"),
-          Comment("Seeds with fewer hits require a matching calorimeter cluster"), 0};
+          Comment("Seeds with fewer hits require a matching calorimeter cluster")};
       fhicl::Atom<double> caloSigma{Name("caloSigma"),
-          Comment("Transverse calorimeter position uncertainty (mm)"), 30.0};
+          Comment("Transverse calorimeter position uncertainty (mm)")};
       fhicl::Atom<double> maxCaloChi2{Name("maxCaloChi2"),
-          Comment("Maximum spatial chi2 for the calorimeter match"), 9.0};
+          Comment("Maximum spatial chi2 for the calorimeter match")};
       fhicl::Atom<double> maxTimingDeltaQ{Name("maxTimingDeltaQ"),
-          Comment("Maximum flight-time fit cost above the free-slope fit (negative disables)"), -1.0};
+          Comment("Maximum flight-time fit cost above the free-slope fit (negative disables)")};
     };
 
     struct StrawCuts {

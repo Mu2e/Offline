@@ -28,11 +28,11 @@ Make this assignment before taking any downstream FHiCL copies of that producer.
 | `JointRun1AProton` | `TrigMakeSH` | `ProtonRawTC` | 300 / 800 | No |
 | `JointRun1AOffline` | `makeSH` | `IndGroups` | 140 / 400 | Yes |
 
-The three profiles share seven overrides. Four choose the search mode, fallback grid, number of starting guesses and early hit-support check. Three configure the additional calorimeter-supported seed collection. Six fields specify each profile's input collections, momentum coverage and second-track behavior. The remaining values follow the compiled defaults. To see the full configuration, run `mu2e --print-description MixedCaloJointFinder` in the built release.
+The three profiles share seven overrides. Four choose the search mode, fallback grid, number of starting guesses and early hit-support check. Three configure the additional calorimeter-supported seed collection. Six fields specify each profile's input collections, momentum coverage and second-track behavior. The remaining values come from `TrkPatRec/fcl/jointHelixParameters.fcl`, shared with the fixed-grid finder. Custom finder tables should inherit a complete profile or include this file and set their three input collections. Use `fhicl-dump -c job.fcl -o job.dump.fcl` to inspect the values selected by a job.
 
 ## Passing a joint seed to KinKal
 
-In `HelixFilter`, each helicity selection can specify a `strawCuts` table. With this table, the filter scores the individual straws in place of the stored transverse and longitudinal fit scores. For example, `strawCuts.minHitsWithoutCalo: 11` requires a matching calorimeter cluster for a seed with fewer than 11 non-outlier hits. Omitting the table selects the standard helix cuts.
+In `HelixFilter`, each helicity selection can specify a `strawCuts` table. Include `Offline/TrkFilters/fcl/jointStrawCuts.fcl` inside this table before overriding individual cuts. With this table, the filter scores the individual straws in place of the stored transverse and longitudinal fit scores. For example, `strawCuts.minHitsWithoutCalo: 11` requires a matching calorimeter cluster for a seed with fewer than 11 non-outlier hits. Omitting the table selects the standard helix cuts.
 
 In the conversion paths, `TriggerInfoToCollections.triggerInfoName` identifies the helix filter and `copyHelicesFrom` names its input seed collection. KinKal receives one copy of each passing seed in filter order, with the original hit and time-cluster references. Jobs that omit `copyHelicesFrom` retain the standard pointer collections.
 

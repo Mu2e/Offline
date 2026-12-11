@@ -1,0 +1,89 @@
+# Shared joint finder settings. Include inside the producer table before profile overrides.
+  # Winding search and second-track recovery
+  adaptiveMode : 0                     # fixed grid
+  findMultipleHelices : false          # search remaining straw hits for a second track
+  maxSharedHitFraction : 0.5           # maximum fraction of the shorter seed shared by two tracks
+  bankMode : 0                         # ordinary output bank
+  frequencies : 32                     # trials per sign on the fixed grid; Run 1A profiles override this
+  quadSubsets : 16
+  caloPairSubsets : 20
+  maxHits : 128
+  maxSeedsPerCluster : 3
+  caloSigma : 30                       # mm, position uncertainty used during fitting
+  directionSignificance : 3
+  enableAliasVeto : true
+  aliasFactors : [ 2.0 ]
+  aliasMinMomentum : 65                # MeV/c
+  aliasMinDeltaCost : 9
+  aliasMinSharedFraction : 0.5
+  auditInBandAliases : false
+  ProtectedAuditInBandAliases : true
+  ProtectedMaxSeedsPerCluster : 3
+  SkipImpossibleHitSupport : false
+  ProtectedEnabled : false
+  ProtectedRequireCalo : false
+  ProtectedMaxEDepAvg : -1
+
+  # Winding search and seed acceptance
+  qMin : 0.003                         # Minimum trial absolute winding rate (rad/mm)
+  qMax : 0.008                         # Maximum trial absolute winding rate (rad/mm)
+  minPt : 20                           # Minimum transverse momentum (MeV/c), converted to radius in the event field
+  maxPt : 140                          # Maximum transverse momentum (MeV/c), converted to radius in the event field
+  minMomentum : 30                     # Minimum fitted seed momentum (MeV/c)
+  maxMomentum : 400                    # Maximum fitted seed momentum (MeV/c)
+  minClusterSpan : 100                 # Minimum distance in z between the first and last straw hits (mm)
+  minInliers : 8                       # Minimum distinct compatible straws on a fitted seed
+  targetMinPitch : 140                 # Minimum absolute helix pitch in the target bank (mm/rad)
+  targetMaxPitch : 300                 # Maximum absolute helix pitch in the target bank (mm/rad)
+  targetD0Min : -150                   # Minimum signed impact parameter in the target bank (mm)
+  targetD0Max : 300                    # Maximum signed impact parameter in the target bank (mm)
+  targetMinPositiveMomentum : 70       # Minimum target momentum for positive winding (MeV/c)
+  targetMinNegativeMomentum : 65       # Minimum target momentum for negative winding (MeV/c)
+
+  # Ranking and refinement
+  probeHits : 20                       # Maximum distinct straws used for the preliminary score
+  perFrequency : 2                     # Number of proposals kept per winding rate and shortlist
+  modeBank : 8                         # Maximum distinct target modes kept during refinement
+  challengerBank : 2                   # Maximum distinct competing modes kept during refinement
+  refineLevels : 3                     # Number of successive winding grid refinements
+  irlsIterations : 3                   # Maximum joint fit iterations at each coarse refinement level
+  nativeIterations : 4                 # Maximum joint fit iterations using measured hit errors
+  maxLineSearch : 3                    # Maximum step lengths tried per joint fit iteration
+  coarseCap : 9                        # Maximum per-straw cost for the coarse score
+  nativeCap : 25                       # Maximum per-straw cost using the measured hit covariance
+  inlierQ : 9                          # Maximum hit residual chi2 for inclusion in the fitted seed
+  propagateZ : true                    # Propagate hit z uncertainty into the transverse fit residual
+  randomSeed : 5695515577              # Starting state for the reproducible hit-subset sampler
+  looseMinRadiusScale : 0.3            # Fraction of the minimum radius used to screen initial proposals
+  looseMaxRadiusScale : 1.5            # Multiple of the maximum radius allowed in initial proposals
+  looseCenterScale : 3                 # Maximum center distance in units of the upper radius bound
+  mergeDistance : 10                   # Minimum transverse RMS distance tolerance for equivalent modes (mm)
+  mergePhase : 1.5707963267948966      # Maximum accumulated phase difference for equivalent modes (rad)
+  refineStepDivisor : 4                # Factor by which the winding grid step shrinks per level
+  coarseSigmaDivisor : 4               # Divide radius times phase uncertainty by this to obtain the coarse position error
+  trustStepFraction : 0.75             # Maximum winding correction as a fraction of the grid step
+
+  # Alternate-winding fit
+  aliasQMin : 0.00075                  # Minimum absolute winding rate for an alternate hypothesis (rad/mm)
+  aliasQMax : 0.025                    # Maximum absolute winding rate for an alternate hypothesis (rad/mm)
+  aliasSigma : 15                      # Extra transverse uncertainty during the first alternate fit (mm)
+  aliasOffsetFraction : 0.04           # Fractional offsets tried on either side of the alternate winding rate
+  aliasCoarseStep : 0.06               # Coarse winding step limit as a fraction of the alternate winding rate
+  aliasNativeStep : 0.025              # Final winding step limit as a fraction of the alternate winding rate
+  aliasCoarseIterations : 3            # Maximum coarse fit iterations for an alternate winding
+  aliasNativeIterations : 4            # Maximum final fit iterations for an alternate winding
+
+  # Seed chi2 reported to the helix merger
+  circleWeightScale : 1.1              # Inverse variance multiplier in the reported circle chi2
+  phiZWeightScale : 0.75               # Inverse variance multiplier in the reported phi-z chi2
+
+  # Optional output quality check (viableOutputOnly and ProtectedViableOutputOnly)
+  viableOutputOnly : false
+  ProtectedViableOutputOnly : false
+  outputSupportHits : 11               # minimum straws to dispense with the calorimeter match
+  outputMaxEDep : 0.0025               # Maximum mean straw energy deposit (MeV)
+  outputMinCoreHits : 8                # Minimum retained straws within the core residual cut
+  outputCoreMaxChi2 : 9.001            # Maximum chi2 per core straw including boundary tolerance
+  outputMaxReducedChi2 : 8             # Maximum chi2 per degree of freedom over all retained straws
+  outputCaloSigma : 30                 # Transverse position uncertainty for the output calo match (mm)
+  outputCaloMaxChi2 : 9                # Maximum squared transverse calo residual divided by its variance

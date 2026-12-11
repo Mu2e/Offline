@@ -30,15 +30,10 @@ namespace mu2e {
 
   public:
     struct Config {
-      fhicl::Atom<art::InputTag> rawHits{fhicl::Name{"rawHits"}, art::InputTag{"TrigMakeSH"}};
-      fhicl::Sequence<art::InputTag> timeClusterSources{
-          fhicl::Name{"timeClusterSources"},
-          std::vector<art::InputTag>{art::InputTag{"TrigTZClusterFinder"},
-                                     art::InputTag{"TrigCalTimePeakFinder"}}};
-      fhicl::Sequence<art::InputTag> sourceHitCollections{
-          fhicl::Name{"sourceHitCollections"},
-          std::vector<art::InputTag>{art::InputTag{"TrigFlagPH"}, art::InputTag{"TrigFlagPH"}}};
-      fhicl::Atom<bool> includeAdditional{fhicl::Name{"IncludeAdditional"}, false};
+      fhicl::Atom<art::InputTag> rawHits{fhicl::Name{"rawHits"}};
+      fhicl::Sequence<art::InputTag> timeClusterSources{fhicl::Name{"timeClusterSources"}};
+      fhicl::Sequence<art::InputTag> sourceHitCollections{fhicl::Name{"sourceHitCollections"}};
+      fhicl::Atom<bool> includeAdditional{fhicl::Name{"IncludeAdditional"}};
     };
 
     using Parameters = art::EDProducer::Table<Config>;
