@@ -1,0 +1,17 @@
+// Run 1A geometry (geom_run1_a.txt) with the five most downstream CRV-T modules moved from the DS hatch blocks
+// to directly above the DS, on a concrete support of two walls and a roof of H blocks. Design study, not
+// installed hardware. The CRV keeps its 5120 channels and their numbering, so the run1a_v01 CRV condition
+// tables in the conditions database apply.
+//
+// Use with CRVResponse/fcl/epilog_run1a_ds_v01.fcl and CRVReco/fcl/epilog_run1a_ds_v01.fcl, in place of the
+// run1a_v01 epilogs.
+
+#include "Offline/Mu2eG4/geom/geom_run1_a.txt"
+
+#include "Offline/Mu2eG4/geom/crv_counters_run1a_ds_v01.txt"
+#include "Offline/Mu2eG4/geom/reduced_ExtShieldDownstream_v06_crvds.txt"
+
+// This tells emacs to view this file in c++ mode.
+// Local Variables:
+// mode:c++
+// End:

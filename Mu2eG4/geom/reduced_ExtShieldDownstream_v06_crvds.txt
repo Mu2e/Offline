@@ -1,0 +1,48 @@
+// Run 1A downstream shielding (reduced_ExtShieldDownstream_v06.txt) plus a concrete support for five CRV-T
+// modules directly above the DS (crv_counters_run1a_ds_v01.txt).
+//
+// Design study (G. Ginther's layout, 2026-12-09), not installed hardware. Two walls along the DS, 3 ft thick,
+// 15 ft long (Mu2e z = 2578-7150 mm), inner faces 122 in apart (Mu2e x = -2354.6 and -5453.4 mm), 162 in high
+// from the pit floor (y = -2312 mm): four courses of B blocks (3 x 3 x 7.5 ft) and an 18 in cap course. Across
+// the walls, five H blocks (1.5 x 3 x 18 ft) laid flat side by side, 18 in thick, top at 180 in (y = 2260 mm).
+// Each wall and the roof are modeled as one solid concrete box.
+
+#include "Offline/Mu2eG4/geom/reduced_ExtShieldDownstream_v06.txt"
+
+int ExtShieldDownstream.numberOfBoxTypes = 33;
+
+int ExtShieldDownstream.nBoxType32 = 2;  // CRV support walls above the DS (B blocks and caps)
+int ExtShieldDownstream.nBoxType33 = 1;  // CRV support roof above the DS (five H blocks)
+
+int ExtShieldDownstream.nVertType32 = 4;
+int ExtShieldDownstream.nVertType33 = 4;
+
+// walls: 914.4 mm thick (x), from the pit floor to 162 in (y = 1802.8 mm)
+vector<double> ExtShieldDownstream.outlineType32UVerts = {-457.2,-457.2,457.2,457.2};
+vector<double> ExtShieldDownstream.outlineType32VVerts = {-2312.0,1802.8,1802.8,-2312.0};
+// roof: 18 ft across (x), 18 in thick (y = 1802.8-2260.0 mm)
+vector<double> ExtShieldDownstream.outlineType33UVerts = {-2743.2,-2743.2,2743.2,2743.2};
+vector<double> ExtShieldDownstream.outlineType33VVerts = {1802.8,2260.0,2260.0,1802.8};
+
+double ExtShieldDownstream.lengthType32 = 4572.0; // 15 ft along z
+double ExtShieldDownstream.lengthType33 = 4572.0; // five H blocks, 3 ft each
+
+vector<double> ExtShieldDownstream.tolsType32 = {0.0,0.0,0.0};
+vector<double> ExtShieldDownstream.tolsType33 = {0.0,0.0,0.0};
+
+string ExtShieldDownstream.materialType32 = "CONCRETE_MARS";
+string ExtShieldDownstream.materialType33 = "CONCRETE_MARS";
+
+// centers in Mu2e coordinates; the DS axis is at x = -3904 mm
+vector<double> ExtShieldDownstream.centerType32Box1 = {-1897.4,0.0,4864.0};  // +x (north) wall
+vector<double> ExtShieldDownstream.centerType32Box2 = {-5910.6,0.0,4864.0};  // -x (south) wall
+vector<double> ExtShieldDownstream.centerType33Box1 = {-3904.0,0.0,4864.0};  // roof
+
+string ExtShieldDownstream.orientationType32Box1 = "000";
+string ExtShieldDownstream.orientationType32Box2 = "000";
+string ExtShieldDownstream.orientationType33Box1 = "000";
+
+// This tells emacs to view this file in c++ mode.
+// Local Variables:
+// mode:c++
+// End:

@@ -28,9 +28,9 @@ namespace mu2e {
                                                )
 
   {
-    double pseHL = pse.shell().halfLength();
-    if (pseHL < 1.0e-06) pseHL = pse.shellCone().halfLength();
-    const double zmin = ps.psEndRefPoint().z() - 2*pseHL + pse.getExtraOffset();
+
+    auto shellCone = pse.shellCone();
+    const double zmin = shellCone.originInMu2e().z() + shellCone.halfLength() + pse.getExtraOffset();
 
     const CLHEP::Hep3Vector originInMu2e(ps.psEndRefPoint().x(),
                                          ps.psEndRefPoint().y(),
