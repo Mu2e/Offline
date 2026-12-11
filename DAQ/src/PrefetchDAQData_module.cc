@@ -13,6 +13,7 @@
 #include "Offline/RecoDataProducts/inc/CaloDigi.hh"
 #include "Offline/RecoDataProducts/inc/ProtonBunchTime.hh"
 #include "Offline/RecoDataProducts/inc/StrawDigi.hh"
+#include "Offline/DAQ/inc/FragmentHandles.hh"
 
 // DAQ data
 #include <artdaq-core/Data/Fragment.hh>
@@ -178,7 +179,7 @@ namespace mu2e {
     if (_fetchStrawDigis)    _sdcol = fetch<StrawDigiCollection>(evt, _sdTag, _nMissingSD);
 
     if (_fetchAllFragments) {
-      auto allH = evt.getMany<std::vector<artdaq::Fragment>>();
+      auto allH = mu2e::uniqueFragmentHandles(evt);
       for (auto& fs : allH) {
         for (auto& frag : *fs) {
           fake_access(frag);

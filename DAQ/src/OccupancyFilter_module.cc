@@ -21,6 +21,7 @@
 #include "Offline/RecoDataProducts/inc/ComboHit.hh"
 #include "Offline/RecoDataProducts/inc/CaloHit.hh"
 #include "Offline/RecoDataProducts/inc/CaloDigi.hh"
+#include "Offline/DAQ/inc/FragmentHandles.hh"
 
 // C++
 #include <ostream>
@@ -178,7 +179,7 @@ namespace mu2e {
     const int max_size = cuts.max;
 
     // Get all fragment handles
-    std::vector<art::Handle<artdaq::Fragments>> fragmentHandles = event.getMany<std::vector<artdaq::Fragment>>();
+    std::vector<art::Handle<artdaq::Fragments>> fragmentHandles = mu2e::uniqueFragmentHandles(event);
 
     // Count all DTCEVT fragments
     size_t nfragments(0);

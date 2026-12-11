@@ -15,6 +15,7 @@
 #include "artdaq-core-mu2e/Overlays/FragmentType.hh"
 
 #include "Offline/RecoDataProducts/inc/MSDHit.hh"
+#include "Offline/DAQ/inc/FragmentHandles.hh"
 
 #include <artdaq-core/Data/ContainerFragment.hh>
 #include <artdaq-core/Data/Fragment.hh>
@@ -178,7 +179,7 @@ artdaq::Fragments art::MSDHitsFromDTCEvents::getFragments(art::Event& event) {
   artdaq::FragmentPtrs containerFragments;
 
   std::vector<art::Handle<artdaq::Fragments>> fragmentHandles;
-  fragmentHandles = event.getMany<std::vector<artdaq::Fragment>>();
+  fragmentHandles = mu2e::uniqueFragmentHandles(event);
   if (_debugLevel > 1) {
     std::cout << "[MSDHitsFromDTCEvents::" << __func__ << "] Event " << event.id() << " has "
               << fragmentHandles.size() << " fragment handles\n";
