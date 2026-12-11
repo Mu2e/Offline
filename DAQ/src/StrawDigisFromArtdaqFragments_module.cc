@@ -50,6 +50,7 @@
 
 #include "Offline/ProditionsService/inc/ProditionsHandle.hh"
 #include "Offline/TrackerConditions/inc/TrackerPanelMap.hh"
+#include "Offline/DAQ/inc/FragmentHandles.hh"
 
 // #define TRACEMF_USE_VERBATIM 1
 
@@ -289,7 +290,7 @@ void mu2e::StrawDigisFromArtdaqFragments::produce(art::Event& event) {
 //-----------------------------------------------------------------------------
 // 2026-09-21 PM  artdaq::Fragments    fragments;
 // 2026-09-21 PM  artdaq::FragmentPtrs containerFragments;
-  auto fragmentHandles = event.getMany<std::vector<artdaq::Fragment>>();
+  auto fragmentHandles = mu2e::uniqueFragmentHandles(event);
 
   if (debugMode_ > 0) {
     std::string msg = std::format("n_fragment_collections):{}",fragmentHandles.size());

@@ -31,6 +31,7 @@
 #include "Offline/RecoDataProducts/inc/ProtonBunchTime.hh"
 #include "Offline/ProditionsService/inc/ProditionsHandle.hh"
 #include "Offline/DAQConditions/inc/EventTiming.hh"
+#include "Offline/DAQ/inc/FragmentHandles.hh"
 
 // C++
 #include <iostream>
@@ -41,7 +42,6 @@
 #include <cmath>
 #include <memory>
 #include <optional>
-#include <set>
 #include <unordered_map>
 #include <vector>
 
@@ -191,19 +191,14 @@ void art::EventHeaderFromCFOFragment::produce(Event& event) {
 
   // Check for the CFO fragment list
   if(!cfoInstance_.empty()) { // select by product instance name only
-    // DAQ files list one process-history entry per event builder, all with the same process name,
-    // so getMany can return the same product several times: count distinct ProductIDs, not handles
-    const auto handles = event.getMany<artdaq::Fragments>(art::ProductInstanceNameSelector{cfoInstance_});
-    std::set<art::ProductID> ids;
-    for(const auto& handle : handles) {
-      if(!handle.isValid()) continue;
-      if(ids.insert(handle.id()).second) cfoFragmentHandle = handle;
-    }
-    if(ids.size() > 1) {
+    // Distinct products only: DAQ files can return the same collection once per event builder
+    const auto handles = mu2e::uniqueFragmentHandles(event, art::ProductInstanceNameSelector{cfoInstance_});
+    if(handles.size() > 1) {
       throw cet::exception("EventHeaderFromCFOFragment")
-        << "Event " << event.id() << ": " << ids.size() << " distinct fragment collections have product instance name '"
+        << "Event " << event.id() << ": " << handles.size() << " distinct fragment collections have product instance name '"
         << cfoInstance_ << "', expected at most one";
     }
+    if(handles.size() == 1) cfoFragmentHandle = handles[0];
   } else { // get this specific collection
     event.getByLabel(cfoTag_, cfoFragmentHandle);
   }
