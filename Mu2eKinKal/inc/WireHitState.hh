@@ -10,7 +10,7 @@
 namespace mu2e {
   // struct describing wire hit internal state
   struct WireHitState {
-    enum State { unusable=-3, inactive=-2, left=-1, null=0, right=1};  // drift state
+    enum State { excluded=-4, unusable=-3, inactive=-2, left=-1, null=0, right=1};  // drift state
     enum QualityIndex { bkg=0, sign=1, drift=2, chi2=3};// quality info index
     State state_ = null;
     StrawHitUpdaters::algorithm algo_ = StrawHitUpdaters::unknown; // algorithm used to set this state
@@ -23,6 +23,7 @@ namespace mu2e {
     bool wireConstraint() const { return state_ == null; }
     bool driftConstraint() const { return state_ == left || state_ == right; }
     bool isInactive() const { return state_ == inactive; }
+    bool isExcluded() const { return state_ == excluded; }
     bool active() const { return state_ > inactive; }
     bool usable() const { return state_ > unusable; }
     bool updateable(StrawHitUpdaters::algorithm algo) const { return usable() && ( (!frozen_) || algo_ == algo); } // allow algorithms to update themselves, even if frozen
