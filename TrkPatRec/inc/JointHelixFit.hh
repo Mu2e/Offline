@@ -163,10 +163,7 @@ namespace mu2e {
       // q is signed dphi/dz (rad/mm), the inverse of RobustHelix::lambda(); z0 is in mm.
       double cx = 0, cy = 0, a = 0, b = 0, q = 0, z0 = 0;
 
-      // Ranking score (smaller is better). At measured resolution, nativeTrackerCost
-      // and nativeCaloCost give the straw and calorimeter contributions.
-      double cost = std::numeric_limits<double>::infinity(), nativeTrackerCost = 0,
-             nativeCaloCost = 0;
+      double cost = std::numeric_limits<double>::infinity();
 
       // Number of compatible straws. inlierIds records their selected pulse indices
       // when checking for shared measurements between winding hypotheses.
@@ -177,10 +174,7 @@ namespace mu2e {
       std::array<double, 6> signature{};
       bool signatureValid = false;
 
-      // Set when a competing winding satisfies the veto. The diagnostics record the
-      // best qualifying score improvement, its q, and the fraction of source inliers shared.
       bool aliasDominated = false;
-      double aliasDeltaCost = 0, aliasBestQ = 0, aliasSharedFraction = 0;
 
       double radius() const { return std::hypot(a, b); }
 
@@ -188,19 +182,6 @@ namespace mu2e {
         const double c = std::cos(q * (z - z0)), s = std::sin(q * (z - z0));
         return {cx + a * c + b * s, cy + a * s - b * c};
       }
-    };
-
-    // Results for one search. modes are the ranked proposals for output; challengers
-    // are alternative solutions kept for comparison. usedInputIds identifies the sampled
-    // pulses. zSpan is their longitudinal extent (mm); inputTruncated records subsampling.
-    // physicalStraws counts distinct straws and duplicatePulses counts extra pulses on them.
-    struct Result {
-      bool skippedImpossibleSupport = false;
-      std::vector<Model> modes, challengers;
-      std::vector<std::uint64_t> usedInputIds;
-      double zSpan = 0;
-      bool inputTruncated = false;
-      std::size_t physicalStraws = 0, duplicatePulses = 0;
     };
 
     namespace detail {
@@ -407,7 +388,7 @@ namespace mu2e {
     } // namespace detail
 
     class Seeder {
-      friend class DualSeeder;
+      friend class HelixSearch;
       Config cfg_;
       std::vector<Hit> hits_;
       std::vector<std::vector<std::size_t>> groups_;
@@ -438,10 +419,10 @@ namespace mu2e {
         std::array<double, 128> x, y, c, s, xx, xy, yy;
       } probe_;
 
-      // The finder opts in with EXACT_VECTOR_PROBE. Without it or CPU support,
+      // Without AVX2 support on the worker,
       // prepareProbe leaves valid false and scoring calls detail::residual per hit.
       static bool vectorAvailable() {
-#if defined(EXACT_VECTOR_PROBE) && defined(__x86_64__)
+#if defined(__x86_64__)
         static const bool available = __builtin_cpu_supports("avx2");
         return available;
 #else
@@ -542,8 +523,6 @@ namespace mu2e {
                          double cutoff) {
         double cost = 0;
         m.inliers = 0;
-        m.nativeTrackerCost = 0;
-        m.nativeCaloCost = 0;
         const auto n = Probe ? std::min(cfg_.probeHits, groups_.size()) : groups_.size();
         const bool fastProbe = Probe && probe_.valid;
         double vectorQ[4]{};
@@ -606,8 +585,6 @@ namespace mu2e {
                        : coarseScore<false>(m, bases, cb, cap, cutoff);
         double cost = 0;
         m.inliers = 0;
-        m.nativeTrackerCost = 0;
-        m.nativeCaloCost = 0;
         const std::size_t n = probe ? std::min(cfg_.probeHits, groups_.size()) : groups_.size();
         for (std::size_t k = 0; k < n; ++k) {
           const std::size_t g = probe ? k * (groups_.size() - 1) / (n - 1) : k;
@@ -627,14 +604,12 @@ namespace mu2e {
           if (bestQ < cfg_.inlierQ)
             ++m.inliers;
         }
-        m.nativeTrackerCost = cost;
         if (cb) {
           const auto b =
               cfg_.propagateZ ? detail::projectedBasis(*calo_, *cb, *cb, m, 0, false) : *cb;
           const double q = detail::residual(*calo_, b, m);
           const double term = std::min(cap, q + (cfg_.propagateZ ? b.logDetRatio : 0));
           cost += term;
-          m.nativeCaloCost = term;
         }
         m.cost = cost;
         return cost;
@@ -902,249 +877,16 @@ namespace mu2e {
       }
 
     public:
-      // Refit a proposed owner using the normal native joint fit. Each input pulse
-      // has already won the two-track assignment, at most one pulse per straw.
-      Model refitOwned(Model model, std::vector<Hit> const& owned, double trust) {
-        hits_ = owned;
-        groups_.clear();
-        calo_.reset();
-        z0_ = model.z0;
-        auto bounds = std::minmax_element(hits_.begin(), hits_.end(),
-                                         [](auto const& a, auto const& b){ return a.z < b.z; });
-        span_ = bounds.second->z - bounds.first->z;
-        for (size_t i=0; i<hits_.size(); ++i) groups_.push_back({i});
-        return jointRefine(model, 0, trust, cfg_.nativeIterations);
-      }
-
       explicit Seeder(Config c = Config{}) : cfg_(c) {
         if (c.maxHits < 4 || c.probeHits < 2 || c.frequenciesPerSign < 2 || c.qMin <= 0 ||
             c.qMax <= c.qMin || c.modeBank < 1 || c.perFrequency < 1)
           throw std::invalid_argument("invalid variable-projection search bounds");
       }
 
-      Result seed(std::vector<Hit> input, std::optional<Hit> calo = std::nullopt) {
-        hits_.clear();
-        groups_.clear();
-        calo_ = calo;
-        Result result;
-
-        // Use the pulse index as a separate straw when the input has no straw identifier.
-        for (auto& h : input)
-          if (h.strawId == std::numeric_limits<std::uint64_t>::max())
-            h.strawId = h.id;
-        input.erase(std::remove_if(input.begin(), input.end(),
-                                   [](const Hit& h) {
-                                     double a, b, c;
-                                     return !std::isfinite(h.x) || !std::isfinite(h.y) ||
-                                            !std::isfinite(h.z) || !detail::inverse(h, 0, a, b, c);
-                                   }),
-                    input.end());
-        std::sort(input.begin(), input.end(),
-                  [](const Hit& a, const Hit& b) { return a.id < b.id; });
-        input.erase(std::unique(input.begin(), input.end(),
-                                [](const Hit& a, const Hit& b) { return a.id == b.id; }),
-                    input.end());
-        std::sort(input.begin(), input.end(), [](const Hit& a, const Hit& b) {
-          return a.z < b.z || (a.z == b.z && a.id < b.id);
-        });
-        if (input.size() < 4)
-          return result;
-
-        // Sample in z order so the fit keeps both ends of the cluster when the hit limit is reached.
-        const std::size_t n = std::min(input.size(), cfg_.maxHits);
-        result.inputTruncated = input.size() > n;
-        for (std::size_t i = 0; i < n; ++i) {
-          const auto& h = input[i * (input.size() - 1) / (n - 1)];
-          hits_.push_back(h);
-          result.usedInputIds.push_back(h.id);
-        }
-
-        // Keep pulses from the same straw together so that straw gets one vote in the score.
-        for (std::size_t i = 0; i < hits_.size(); ++i) {
-          std::size_t g = 0;
-          while (g < groups_.size() && hits_[groups_[g].front()].strawId != hits_[i].strawId)
-            ++g;
-          if (g == groups_.size())
-            groups_.push_back({});
-          groups_[g].push_back(i);
-        }
-        result.physicalStraws = groups_.size();
-        result.duplicatePulses = hits_.size() - groups_.size();
-        if (groups_.size() < 4)
-          return result;
-
-        z0_ = .5 * (hits_.front().z + hits_.back().z);
-        span_ = hits_.back().z - hits_.front().z;
-        result.zSpan = span_;
-        if (span_ < cfg_.minClusterSpan || cfg_.frequenciesPerSign < 2)
-          return result;
-
-        if (calo_) {
-          double a, b, c;
-          if (!detail::inverse(*calo_, 0, a, b, c))
-            calo_.reset();
-        }
-        if (cfg_.skipImpossibleSupport && groups_.size() < cfg_.minInliers) {
-          result.skippedImpossibleSupport = true;
-          return result;
-        }
-
-        // Draw four-straw subsets once and reuse them at every trial winding rate.
-        std::uint64_t random = cfg_.randomSeed;
-        std::vector<std::array<std::size_t, 4>> quads;
-        for (std::size_t k = 0; k < cfg_.quadSubsets; ++k) {
-          std::array<std::size_t, 4> a{}, group{};
-          for (std::size_t j = 0; j < 4; ++j) {
-            group[j] = detail::next(random) % groups_.size();
-            for (std::size_t retry = 0; retry <= j; ++retry) {
-              bool duplicate = false;
-              for (std::size_t h = 0; h < j; ++h)
-                if (group[h] == group[j])
-                  duplicate = true;
-              if (!duplicate)
-                break;
-              group[j] = (group[j] + 1) % groups_.size();
-            }
-            const auto& g = groups_[group[j]];
-            a[j] = g[detail::next(random) % g.size()];
-          }
-          quads.push_back(a);
-        }
-
-        // With a calorimeter position, two straws can also supply a starting circle.
-        std::vector<std::array<std::size_t, 2>> pairs;
-        if (calo_)
-          for (std::size_t k = 0; k < cfg_.caloPairSubsets; ++k) {
-            const std::size_t a = detail::next(random) % groups_.size();
-            std::size_t b = detail::next(random) % groups_.size();
-            if (a == b)
-              b = (b + 1) % groups_.size();
-            const auto& ga = groups_[a];
-            const auto& gb = groups_[b];
-            pairs.push_back(
-                {ga[detail::next(random) % ga.size()], gb[detail::next(random) % gb.size()]});
-          }
-
-        double step = (cfg_.qMax - cfg_.qMin) / (cfg_.frequenciesPerSign - 1);
-        const double initialSigma = cfg_.maxRadius * step * span_ / cfg_.coarseSigmaDivisor;
-        std::vector<Model> bank, challengers;
-        bank.reserve(cfg_.modeBank + 1);
-        challengers.reserve(cfg_.challengerBank + 1);
-
-        // Precompute the phase change at each hit for one step in winding rate.
-        std::vector<std::array<double, 2>> rotations;
-        rotations.reserve(hits_.size());
-        for (const auto& h : hits_) {
-          rotations.push_back({std::cos(step * (h.z - z0_)), std::sin(step * (h.z - z0_))});
-        }
-
-        for (int sign : {-1, 1}) {
-          auto bases = prepare(sign * cfg_.qMin, initialSigma * initialSigma);
-          std::optional<detail::Basis> cb;
-          if (calo_)
-            cb = detail::basis(*calo_, sign * cfg_.qMin, z0_, initialSigma * initialSigma);
-          const double cc = calo_ ? std::cos(step * (calo_->z - z0_)) : 1.,
-                       cs = calo_ ? std::sin(step * (calo_->z - z0_)) : 0.;
-          for (std::size_t f = 0; f < cfg_.frequenciesPerSign; ++f) {
-            const double q = sign * (cfg_.qMin + step * f);
-            if (f) {
-              for (std::size_t i = 0; i < bases.size(); ++i) {
-                auto& b = bases[i];
-                const double c = b.c * rotations[i][0] - sign * b.s * rotations[i][1],
-                             ss = sign * b.c * rotations[i][1] + b.s * rotations[i][0];
-                b.c = c;
-                b.s = ss;
-                detail::assemble(hits_[i], b);
-              }
-              if (cb) {
-                const double c = cb->c * cc - sign * cb->s * cs,
-                             ss = sign * cb->c * cs + cb->s * cc;
-                cb->c = c;
-                cb->s = ss;
-                detail::assemble(*calo_, *cb);
-              }
-            }
-
-            if (f < 32 && !(cfg_.trialMask & (1u << f))) continue;
-            // Use a sample of straws to rank the circle proposals at this winding rate.
-            std::vector<Model> shortlist, backgroundShortlist;
-            shortlist.reserve(cfg_.perFrequency + 1);
-            backgroundShortlist.reserve(cfg_.perFrequency + 1);
-            auto propose = [&](const detail::Normal& normal) {
-              Model m;
-              m.q = q;
-              m.z0 = z0_;
-              if (!detail::solve(normal, m) || !detail::loosePhysical(m, cfg_))
-                return;
-              auto& proposalBank = (cfg_.targetKinematicBank && !targetCompatible(m))
-                                       ? backgroundShortlist
-                                       : shortlist;
-              const double cutoff = proposalBank.size() == cfg_.perFrequency
-                                        ? proposalBank.back().cost
-                                        : std::numeric_limits<double>::infinity();
-              if (score(m, bases, cb ? &*cb : nullptr, cfg_.coarseCap, true, false, cutoff) >
-                  cutoff)
-                return;
-              proposalBank.push_back(m);
-              std::sort(proposalBank.begin(), proposalBank.end(),
-                        [](const Model& a, const Model& b) { return a.cost < b.cost; });
-              if (proposalBank.size() > cfg_.perFrequency)
-                proposalBank.resize(cfg_.perFrequency);
-            };
-
-            // Try the whole cluster first, then the straw subsets drawn above.
-            detail::Normal all{};
-            for (const auto& g : groups_) {
-              detail::add(all, bases[g.front()]);
-            }
-            if (cb) {
-              detail::add(all, *cb);
-            }
-            propose(all);
-            for (const auto& a : quads) {
-              detail::Normal normal{};
-              for (auto i : a) {
-                detail::add(normal, bases[i]);
-              }
-              propose(normal);
-            }
-            for (const auto& a : pairs) {
-              detail::Normal normal{};
-              for (auto i : a) {
-                detail::add(normal, bases[i]);
-              }
-              detail::add(normal, *cb);
-              propose(normal);
-            }
-
-            // Score the surviving proposals on all sampled straws before comparing winding rates.
-            for (int proposalClass : {0, 1})
-              for (auto& m : (proposalClass ? backgroundShortlist : shortlist)) {
-                const bool challenge =
-                    cfg_.targetFrequencyBank &&
-                    !(cfg_.targetKinematicBank ? targetCompatible(m) : eligible(m));
-                auto& destination = challenge ? challengers : bank;
-                const auto capacity = challenge ? cfg_.challengerBank : cfg_.modeBank;
-                if (capacity == 0)
-                  continue;
-                const double cutoff = destination.size() == capacity
-                                          ? destination.back().cost
-                                          : std::numeric_limits<double>::infinity();
-                if (score(m, bases, cb ? &*cb : nullptr, cfg_.coarseCap, false, false, cutoff) <=
-                    cutoff)
-                  detail::bankInsert(destination, m, capacity, span_, initialSigma,
-                                     cfg_.mergePhase);
-              }
-          }
-        }
-
-        return finishSeeds(input, std::move(bank), std::move(challengers), step, std::move(result));
-      }
-
     private:
       // Refine each bank, then test the best candidates against alternate windings.
-      Result finishSeeds(std::vector<Hit> const& input, std::vector<Model> bank,
-                         std::vector<Model> challengers, double step, Result result) {
+      std::vector<Model> finishSeeds(std::vector<Hit> const& input, std::vector<Model> bank,
+                         std::vector<Model> challengers, double step) {
         for (std::size_t level = 0; level < cfg_.refineLevels; ++level) {
           const double trust = cfg_.trustStepFraction * step;
           step /= cfg_.refineStepDivisor;
@@ -1169,7 +911,7 @@ namespace mu2e {
           bank = std::move(nextBank);
           challengers = std::move(nextChallenges);
         }
-        std::vector<Model> final, finalChallenges;
+        std::vector<Model> final;
         auto finalOne = [&](const Model& start) {
           const auto m =
               jointRefine(start, 0, std::max(step, minimumWindingStep), cfg_.nativeIterations);
@@ -1177,11 +919,8 @@ namespace mu2e {
             return;
           const bool challenge = cfg_.targetFrequencyBank &&
                                  !(cfg_.targetKinematicBank ? targetCompatible(m) : eligible(m));
-          auto& destination = challenge ? finalChallenges : final;
-          const auto capacity = challenge ? cfg_.challengerBank : cfg_.modeBank;
-          if (capacity)
-            detail::bankInsert(destination, m, capacity, span_, cfg_.mergeDistance,
-                               cfg_.mergePhase);
+          if (!challenge)
+            detail::bankInsert(final, m, cfg_.modeBank, span_, cfg_.mergeDistance, cfg_.mergePhase);
         };
         for (const auto& start : bank)
           finalOne(start);
@@ -1194,8 +933,6 @@ namespace mu2e {
           return input[a].strawId < input[b].strawId;
         });
         for (auto& m : final)
-          attachInlierIds(m, input, order);
-        for (auto& m : finalChallenges)
           attachInlierIds(m, input, order);
         if (cfg_.aliasCheck)
           for (std::size_t i = 0; i < std::min(cfg_.aliasCheckModes, final.size()); ++i) {
@@ -1215,95 +952,37 @@ namespace mu2e {
               const double fraction =
                   m.inlierIds.empty() ? 0. : double(shared) / m.inlierIds.size();
               const double delta = m.cost - a.cost;
-              if (fraction >= cfg_.aliasMinSharedFraction && delta > m.aliasDeltaCost) {
-                m.aliasDeltaCost = delta;
-                m.aliasBestQ = a.q;
-                m.aliasSharedFraction = fraction;
-              }
               if (fraction >= cfg_.aliasMinSharedFraction && delta > cfg_.aliasMinDeltaCost &&
                   a.inlierIds.size() >= m.inlierIds.size())
                 m.aliasDominated = true;
-              finalChallenges.push_back(std::move(a));
             }
           }
-        result.challengers = std::move(finalChallenges);
-        result.modes = std::move(final);
-        return result;
+        return final;
       }
     };
 
-    enum class SeedRoute { accepted, aliasRejected, outputRejected };
+    struct SeedCandidates {
+      std::vector<Model> ordinary, protectedBank;
+    };
 
-    class OutputSlotPolicy {
-      std::size_t capacity_, consumed_ = 0;
-      bool viableOnly_;
-
+    class HelixSearch {
     public:
-      OutputSlotPolicy(std::size_t capacity, bool viableOnly) :
-          capacity_(capacity), viableOnly_(viableOnly) {}
-
-      bool full() const { return consumed_ >= capacity_; }
-
-      // The default policy counts every candidate examined against the slot limit.
-      // With viableOnly, a candidate consumes a slot only after it passes these checks.
-      SeedRoute record(bool aliasDominated, bool necessaryQuality = true) {
-        if (!viableOnly_) {
-          ++consumed_;
-          return aliasDominated ? SeedRoute::aliasRejected : SeedRoute::accepted;
-        }
-        if (aliasDominated)
-          return SeedRoute::aliasRejected;
-        if (!necessaryQuality)
-          return SeedRoute::outputRejected;
-        ++consumed_;
-        return SeedRoute::accepted;
-      }
-
-      std::size_t consumed() const { return consumed_; }
-    };
-
-    // legacy is the default joint search and protectedBank is the additional search
-    // with target kinematic cuts. Record whether it was requested, whether the calo
-    // requirement allowed it to run, and whether the straw-count precheck was enabled.
-    struct DualResult {
-      Result legacy, protectedBank;
-      bool protectedEnabled = false, protectedRequested = false, requireCalo = false,
-           usableCalo = false, supportPrecheckEnabled = false;
-    };
-
-    class DualSeeder {
-      Config legacyConfig_;
-      bool enabled_, protectedAudit_, useSharedScan_;
-
-    public:
-      explicit DualSeeder(Config c = Config{}, bool enabled = false, bool protectedAudit = true,
-                          bool useSharedScan = false) :
-          legacyConfig_(std::move(c)), enabled_(enabled), protectedAudit_(protectedAudit),
-          useSharedScan_(useSharedScan) {
-        if (legacyConfig_.targetKinematicBank)
-          throw std::invalid_argument("DualSeeder legacy policy must be mode0");
-      }
-
-      DualResult seed(std::vector<Hit> input, std::optional<Hit> calo = std::nullopt) {
-        // Run only the default bank when the protected search is disabled.
-        if (!enabled_ && !useSharedScan_) {
-          DualResult output;
-          output.legacy = Seeder(legacyConfig_).seed(std::move(input), calo);
-          return output;
-        }
+      static SeedCandidates find(Config const& cfg, std::vector<Hit> input,
+                                 std::optional<Hit> calo = std::nullopt,
+                                 bool searchProtected = false, bool auditProtected = true,
+                                 bool requireCalo = false) {
+        double xx, xy, yy;
+        if (calo && !detail::inverse(*calo, 0, xx, xy, yy))
+          calo.reset();
+        const bool enabled = searchProtected && (!requireCalo || calo.has_value());
 
         // The protected search applies target momentum and impact-parameter cuts to the same proposals.
-        Config targetConfig = legacyConfig_;
+        Config targetConfig = cfg;
         targetConfig.targetKinematicBank = true;
-        targetConfig.auditInBandAliases = protectedAudit_;
-        Seeder legacy(legacyConfig_), target(targetConfig);
-        DualResult output;
-        output.protectedEnabled = enabled_;
-
-        legacy.hits_.clear();
-        legacy.groups_.clear();
+        targetConfig.auditInBandAliases = auditProtected;
+        Seeder legacy(cfg), target(targetConfig);
+        SeedCandidates output;
         legacy.calo_ = calo;
-        Result prepared;
 
         // Prepare one ordered pulse list for both searches.
         for (auto& h : input)
@@ -1325,23 +1004,16 @@ namespace mu2e {
           return a.z < b.z || (a.z == b.z && a.id < b.id);
         });
 
-        auto empty = [&]() {
-          output.legacy = prepared;
-          if (enabled_)
-            output.protectedBank = prepared;
-          return output;
-        };
         if (input.size() < 4)
-          return empty();
+          return output;
 
         // Keep both ends of the cluster when sampling hits in z order.
-        auto const& cfg = legacyConfig_;
         const std::size_t n = std::min(input.size(), cfg.maxHits);
-        prepared.inputTruncated = input.size() > n;
+
         for (std::size_t i = 0; i < n; ++i) {
           const auto& h = input[i * (input.size() - 1) / (n - 1)];
           legacy.hits_.push_back(h);
-          prepared.usedInputIds.push_back(h.id);
+
         }
 
         // Group pulses by physical straw before testing how much independent support the cluster has.
@@ -1354,28 +1026,26 @@ namespace mu2e {
             legacy.groups_.push_back({});
           legacy.groups_[g].push_back(i);
         }
-        prepared.physicalStraws = legacy.groups_.size();
-        prepared.duplicatePulses = legacy.hits_.size() - legacy.groups_.size();
+
+
         if (legacy.groups_.size() < 4)
-          return empty();
+          return output;
 
         legacy.z0_ = .5 * (legacy.hits_.front().z + legacy.hits_.back().z);
         legacy.span_ = legacy.hits_.back().z - legacy.hits_.front().z;
-        prepared.zSpan = legacy.span_;
+
         if (legacy.span_ < cfg.minClusterSpan || cfg.frequenciesPerSign < 2)
-          return empty();
+          return output;
 
         if (legacy.calo_) {
           double a, b, c;
           if (!detail::inverse(*legacy.calo_, 0, a, b, c))
             legacy.calo_.reset();
         }
-        if (cfg.skipImpossibleSupport && legacy.groups_.size() < cfg.minInliers) {
-          prepared.skippedImpossibleSupport = true;
-          return empty();
-        }
+        if (cfg.skipImpossibleSupport && legacy.groups_.size() < cfg.minInliers)
+          return output;
 
-        if (enabled_) {
+        if (enabled) {
           target.hits_ = legacy.hits_;
           target.groups_ = legacy.groups_;
           target.calo_ = legacy.calo_;
@@ -1425,7 +1095,7 @@ namespace mu2e {
         std::vector<Model> legacyBank, legacyChallenges, targetBank, targetChallenges;
         legacyBank.reserve(cfg.modeBank + 1);
         legacyChallenges.reserve(cfg.challengerBank + 1);
-        if (enabled_) {
+        if (enabled) {
           targetBank.reserve(cfg.modeBank + 1);
           targetChallenges.reserve(cfg.challengerBank + 1);
         }
@@ -1438,22 +1108,8 @@ namespace mu2e {
               {std::cos(step * (h.z - legacy.z0_)), std::sin(step * (h.z - legacy.z0_))});
         }
 
-        auto prepareShared = [&](double q) {
-          Seeder::Bases v;
-          v.reserve(legacy.hits_.size());
-          for (auto const& h : legacy.hits_) {
-            detail::Basis b;
-            b.c = std::cos(q * (h.z - legacy.z0_));
-            b.s = std::sin(q * (h.z - legacy.z0_));
-            detail::inverse(h, initialSigma * initialSigma, b.wxx, b.wxy, b.wyy);
-            detail::assemble(h, b);
-            v.push_back(b);
-          }
-          return v;
-        };
-
         for (int sign : {-1, 1}) {
-          auto bases = prepareShared(sign * cfg.qMin);
+          auto bases = legacy.prepare(sign * cfg.qMin, initialSigma * initialSigma);
           std::optional<detail::Basis> cb;
           if (legacy.calo_)
             cb = detail::basis(*legacy.calo_, sign * cfg.qMin, legacy.z0_,
@@ -1480,81 +1136,15 @@ namespace mu2e {
               }
             }
 
-            legacy.prepareProbe(bases);
+            // The fixed single-bank scan uses scalar residuals. Preserve its rounding.
+            if (searchProtected) legacy.prepareProbe(bases);
             if (f < 32 && !(cfg.trialMask & (1u << f))) continue;
             std::vector<Model> legacyShort, legacyBackground, targetShort, targetBackground;
             for (auto* v : {&legacyShort, &legacyBackground})
               v->reserve(cfg.perFrequency + 1);
-            if (enabled_)
+            if (enabled)
               for (auto* v : {&targetShort, &targetBackground})
                 v->reserve(cfg.perFrequency + 1);
-
-            // Each bank can reject a proposal at a different cost. Share the residual
-            // calculation until both banks reach their cutoffs or use all probe hits.
-            auto scoreProbePair = [&](Model& left, Model& right, double leftCutoff,
-                                      double rightCutoff) {
-              if (leftCutoff == rightCutoff) {
-                legacy.score(left, bases, cb ? &*cb : nullptr, cfg.coarseCap, true, false,
-                             leftCutoff);
-                right.inliers = left.inliers;
-                right.cost = left.cost;
-                right.nativeTrackerCost = left.nativeTrackerCost;
-                right.nativeCaloCost = left.nativeCaloCost;
-                return;
-              }
-
-              left.inliers = right.inliers = 0;
-              left.nativeTrackerCost = right.nativeTrackerCost = 0;
-              left.nativeCaloCost = right.nativeCaloCost = 0;
-              double leftCost = 0, rightCost = 0;
-              bool leftActive = true, rightActive = true;
-              const std::size_t count = std::min(cfg.probeHits, legacy.groups_.size());
-              const bool fastProbe = legacy.probe_.valid;
-              double vectorQ[4]{};
-              for (std::size_t k = 0; k < count && (leftActive || rightActive); ++k) {
-                const std::size_t g = k * (legacy.groups_.size() - 1) / (count - 1);
-                if (fastProbe && k % 4 == 0)
-                  legacy.evaluateProbeFour(left, k, vectorQ);
-                double best = std::numeric_limits<double>::infinity(), bestQ = best;
-                for (auto i : legacy.groups_[g]) {
-                  const double value = fastProbe
-                                           ? vectorQ[k % 4]
-                                           : detail::residual(legacy.hits_[i], bases[i], left);
-                  if (value < best) {
-                    best = value;
-                    bestQ = value;
-                  }
-                }
-                const double term = std::min(cfg.coarseCap, best);
-                auto advance = [&](Model& m, double& cost, bool& active, double cutoff) {
-                  if (!active)
-                    return;
-                  cost += term;
-                  if (bestQ < cfg.inlierQ)
-                    ++m.inliers;
-                  if (cost > cutoff) {
-                    m.cost = cost;
-                    active = false;
-                  }
-                };
-                advance(left, leftCost, leftActive, leftCutoff);
-                advance(right, rightCost, rightActive, rightCutoff);
-              }
-              if (cb && (leftActive || rightActive)) {
-                const double value = detail::residual(*legacy.calo_, *cb, left);
-                const double term = std::min(cfg.coarseCap, value);
-                if (leftActive) {
-                  leftCost += term;
-                }
-                if (rightActive) {
-                  rightCost += term;
-                }
-              }
-              if (leftActive)
-                left.cost = leftCost;
-              if (rightActive)
-                right.cost = rightCost;
-            };
 
             auto keepProposal = [&](Model const& m, double cutoff,
                                     std::vector<Model>& destination) {
@@ -1574,31 +1164,22 @@ namespace mu2e {
               m.z0 = legacy.z0_;
               if (!detail::solve(normal, m) || !detail::loosePhysical(m, cfg))
                 return;
-              Model left = m;
-              auto& leftDestination =
-                  (legacy.cfg_.targetKinematicBank && !legacy.targetCompatible(m))
-                      ? legacyBackground
-                      : legacyShort;
-              const double leftCutoff = leftDestination.size() == cfg.perFrequency
-                                            ? leftDestination.back().cost
-                                            : std::numeric_limits<double>::infinity();
-              if (enabled_) {
-                Model right = m;
-                auto& rightDestination =
-                    (target.cfg_.targetKinematicBank && !target.targetCompatible(m))
-                        ? targetBackground
-                        : targetShort;
-                const double rightCutoff = rightDestination.size() == cfg.perFrequency
-                                               ? rightDestination.back().cost
-                                               : std::numeric_limits<double>::infinity();
-                scoreProbePair(left, right, leftCutoff, rightCutoff);
-                keepProposal(left, leftCutoff, leftDestination);
-                keepProposal(right, rightCutoff, rightDestination);
+              const auto cutoff = [&](auto const& shortlist) {
+                return shortlist.size() == cfg.perFrequency ? shortlist.back().cost
+                                                            : std::numeric_limits<double>::infinity();
+              };
+              const double ordinaryCut = cutoff(legacyShort);
+              if (enabled) {
+                auto& shortlist = target.targetCompatible(m) ? targetShort : targetBackground;
+                const double protectedCut = cutoff(shortlist);
+                // Both banks score the same circle. Stop once neither can keep it.
+                legacy.score(m, bases, cb ? &*cb : nullptr, cfg.coarseCap, true, false,
+                             std::max(ordinaryCut, protectedCut));
+                keepProposal(m, protectedCut, shortlist);
               } else {
-                legacy.score(left, bases, cb ? &*cb : nullptr, cfg.coarseCap, true, false,
-                             leftCutoff);
-                keepProposal(left, leftCutoff, leftDestination);
+                legacy.score(m, bases, cb ? &*cb : nullptr, cfg.coarseCap, true, false, ordinaryCut);
               }
+              keepProposal(m, ordinaryCut, legacyShort);
             };
 
             // Try a whole-cluster fit and the same subset fits in both banks.
@@ -1649,7 +1230,7 @@ namespace mu2e {
             };
 
             completeFrequency(legacy, legacyShort, legacyBackground, legacyBank, legacyChallenges);
-            if (enabled_)
+            if (enabled)
               completeFrequency(target, targetShort, targetBackground, targetBank,
                                 targetChallenges);
           }
@@ -1658,50 +1239,12 @@ namespace mu2e {
         // The two searches share the initial circle proposals. Refine their
         // shortlists separately: the protected search reserves places for seeds
         // in the target momentum, pitch and impact-parameter ranges.
-        output.legacy = legacy.finishSeeds(input, std::move(legacyBank),
-                                           std::move(legacyChallenges), step, prepared);
-        if (enabled_)
+        output.ordinary = legacy.finishSeeds(input, std::move(legacyBank),
+                                           std::move(legacyChallenges), step);
+        if (enabled)
           output.protectedBank = target.finishSeeds(input, std::move(targetBank),
-                                                    std::move(targetChallenges), step, prepared);
+                                                    std::move(targetChallenges), step);
         return output;
-      }
-    };
-
-    // Optionally require a usable calorimeter cluster for the protected bank.
-    class CaloGuardSeeder {
-      Config config_;
-      bool requested_, audit_, skip_, require_;
-
-    public:
-      explicit CaloGuardSeeder(Config c = Config{}, bool protectedEnabled = false,
-                               bool protectedAudit = true, bool skipImpossibleHitSupport = false,
-                               bool protectedRequireCalo = false) :
-          config_(std::move(c)), requested_(protectedEnabled), audit_(protectedAudit),
-          skip_(skipImpossibleHitSupport), require_(protectedRequireCalo) {}
-
-      DualResult seed(std::vector<Hit> input, std::optional<Hit> calo = std::nullopt) {
-        // A calorimeter position can constrain the fit only if its transverse covariance is invertible.
-        bool usable = calo.has_value();
-        if (usable) {
-          double a, b, c;
-          usable = detail::inverse(*calo, 0, a, b, c);
-        }
-
-        const bool enabled = requested_ && (!require_ || usable);
-        // Keep the shared coarse scan when only the calorimeter requirement disables
-        // the protected bank. In that case only the default bank is scored and refined.
-        const bool useSharedScan = requested_ && require_ && !usable;
-
-        auto config = config_;
-        config.skipImpossibleSupport = skip_;
-        auto result =
-            DualSeeder(config, enabled, audit_, useSharedScan).seed(std::move(input), calo);
-
-        result.protectedRequested = requested_;
-        result.requireCalo = require_;
-        result.usableCalo = usable;
-        result.supportPrecheckEnabled = skip_;
-        return result;
       }
     };
 

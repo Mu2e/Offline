@@ -8,7 +8,8 @@
 #include "Offline/TrkPatRec/inc/JointHelixProducer.hh"
 
 #include "Offline/TrkPatRec/inc/HelixSeedConsistency.hh"
-#include "Offline/TrkPatRec/inc/NativeHelixSeedAdapter.hh"
+#include "Offline/Mu2eUtilities/inc/HelixTool.hh"
+#include "CLHEP/Units/PhysicalConstants.h"
 #include "Offline/TrkPatRec/inc/StrawHelixQuality.hh"
 
 #include "cetlib_except/exception.h"
@@ -49,7 +50,7 @@ namespace mu2e {
     if (!(maxSharedHitFraction_ >= 0. && maxSharedHitFraction_ < 1.))
       throw cet::exception("RECO") << "maxSharedHitFraction must be in [0, 1)";
     adaptiveMode_ = p().adaptiveMode();
-    skipImpossibleSupport_ = p().skipImpossibleSupport();
+    cfg_.skipImpossibleSupport = p().skipImpossibleSupport();
     protectedRequireCalo_ = p().protectedRequireCalo();
     protectedMaxEDep_ = p().protectedMaxEDep();
     if (!std::isfinite(protectedMaxEDep_))
@@ -191,11 +192,6 @@ namespace mu2e {
     consumes<TimeClusterCollection>(tcTag_);
     if (saveStrawClusters_) produces<TimeClusterCollection>("mixedStrawClusters");
     produces<HelixSeedCollection>();
-  }
-
-  void JointHelixProducer::endJob() {
-    if (findMultipleHelices_)
-      std::clog << "JointCalo assigned detached " << caloStats_[0] << " " << caloStats_[1] << "\n";
   }
 
   // The initial broad scan fits x+iy = center + amplitude * exp(i*q*z).
@@ -394,47 +390,46 @@ namespace mu2e {
       // find helices for both winding signs
       auto clusterConfig=cfg;
       chooseWindings(clusterConfig, adaptiveMode_, hits);
-      auto result = jointHelix::CaloGuardSeeder(clusterConfig, protectedEnabled_, protectedAudit_,
-                                                skipImpossibleSupport_, protectedRequireCalo_)
-                        .seed(hits, anchor);
+      auto result = jointHelix::HelixSearch::find(clusterConfig, hits, anchor, protectedEnabled_,
+                                                  protectedAudit_, protectedRequireCalo_);
       art::Ptr<TimeCluster> clusterPtr(timeClusters, clusterIndex);
-      auto emitBank = [&](jointHelix::Result const& bankResult, HelixSeedCollection& accepted,
+      auto emitBank = [&](std::vector<jointHelix::Model> const& candidates, HelixSeedCollection& accepted,
                           HelixSeedCollection& aliasRejected, HelixSeedCollection& qualityRejected,
                           unsigned limit, bool viableOnly, HelixSeedCollection* energyRejected) {
-        jointHelix::OutputSlotPolicy slots(limit, viableOnly);
-        for (auto const& m : bankResult.modes) {
-          if (slots.full())
+        unsigned slotsUsed = 0;
+        for (auto const& m : candidates) {
+          if (slotsUsed >= limit)
             break;
           auto seed = makeSeed(m, hits, strawHits, clusterPtr, *tracker);
           if (!seed)
             continue;
 
-          // The default policy also counts rejected seeds toward the per-cluster limit.
-          // In viable-only mode the next candidate can fill that slot.
-          bool necessary = true;
-          if (viableOnly && !m.aliasDominated)
-            necessary = passesNecessaryOutputQuality(*seed, *calo, caloOffset);
-          auto route = slots.record(m.aliasDominated, necessary);
-          // A protected seed that fails the energy cut still uses its assigned slot.
-          if (route == jointHelix::SeedRoute::accepted && energyRejected &&
-              protectedMaxEDep_ >= 0) {
+          // Count rejected seeds against the limit unless the profile reserves
+          // slots for viable fits. The energy cut is applied after assigning a slot.
+          if (!viableOnly) ++slotsUsed;
+          if (m.aliasDominated) {
+            aliasRejected.push_back(std::move(*seed));
+            continue;
+          }
+          if (viableOnly) {
+            if (!passesNecessaryOutputQuality(*seed, *calo, caloOffset)) {
+              qualityRejected.push_back(std::move(*seed));
+              continue;
+            }
+            ++slotsUsed;
+          }
+          if (energyRejected && protectedMaxEDep_ >= 0) {
             const double mean = seed->hits().eDepAvg();
             if (seed->hits().empty() || !std::isfinite(mean) || mean > protectedMaxEDep_) {
               energyRejected->push_back(std::move(*seed));
               continue;
             }
           }
-          if (route == jointHelix::SeedRoute::aliasRejected) {
-            aliasRejected.push_back(std::move(*seed));
-          } else if (route == jointHelix::SeedRoute::outputRejected) {
-            qualityRejected.push_back(std::move(*seed));
-          } else {
-            accepted.push_back(std::move(*seed));
-          }
+          accepted.push_back(std::move(*seed));
         }
       };
       const auto firstInCluster = output->size();
-      emitBank(result.legacy, *output, *rejected, *outputRejected, maxSeeds_, viableOutputOnly_,
+      emitBank(result.ordinary, *output, *rejected, *outputRejected, maxSeeds_, viableOutputOnly_,
                nullptr);
       if (protectedEnabled_)
         emitBank(result.protectedBank, *protectedOutput, *protectedRejected,
@@ -453,11 +448,9 @@ namespace mu2e {
         if (remaining.size() >= cfg.minInliers) {
           auto nextConfig = cfg;
           chooseWindings(nextConfig, adaptiveMode_, remaining);
-          auto second = jointHelix::CaloGuardSeeder(nextConfig, false, false,
-                                                    skipImpossibleSupport_, false)
-                            .seed(remaining, std::nullopt);
+          auto second = jointHelix::HelixSearch::find(nextConfig, remaining);
           std::optional<HelixSeed> bestSecond;
-          for (auto const& m : second.legacy.modes) {
+          for (auto const& m : second.ordinary) {
             if (m.aliasDominated) continue;
             auto seed = makeSeed(m, remaining, strawHits, clusterPtr, *tracker);
             if (!seed) continue;
@@ -498,7 +491,7 @@ namespace mu2e {
         }
         for (auto i : indices) {
           auto& seed=output->at(i);
-          if (i==owner) { ++caloStats_[0];continue; }
+          if (i == owner) continue;
           TimeCluster strawOnly;
           auto ids=strawPulses(seed);
           strawOnly._strawHitIdxs.assign(ids.begin(),ids.end());
@@ -508,7 +501,6 @@ namespace mu2e {
           strawOnly._pos/=static_cast<float>(ids.size());
           seed._timeCluster=art::Ptr<TimeCluster>(pid,ownClusters->size(),getter);
           ownClusters->push_back(std::move(strawOnly));
-          ++caloStats_[1];
         }
       }
       artEvent.put(std::move(ownClusters),"mixedStrawClusters");
@@ -567,15 +559,77 @@ namespace mu2e {
     double det = sw * szz - sz * sz;
     if (!(det > 0))
       return std::nullopt;
-    research::NativeHelixParameters p{model.cx,
-                                      model.cy,
-                                      model.radius(),
-                                      1 / model.q,
-                                      std::atan2(-model.b, model.a) - model.q * model.z0,
-                                      (st * szz - szt * sz) / det,
-                                      std::sqrt(szz / det)};
-    auto seed = research::makeNativeHelixSeed(strawHits, std::move(used), p, cluster, tracker,
-                                              directionSignificance_);
+    const double radius = model.radius();
+    const double pitch = 1 / model.q;
+    const double phiAtZ0 = std::atan2(-model.b, model.a) - model.q * model.z0;
+    const double t0 = (st * szz - szt * sz) / det;
+    const double t0Error = std::sqrt(szz / det);
+    auto const& raw = *strawHits;
+    if (raw.level() != StrawIdMask::uniquestraw || cluster.isNull())
+      throw cet::exception("RECO")
+          << "Native seeder requires raw uniquestraw hits and a valid TimeCluster";
+    for (auto value : {model.cx, model.cy, radius, pitch, phiAtZ0, t0, t0Error})
+      if (!std::isfinite(value))
+        throw cet::exception("RECO") << "Nonfinite native helix parameter";
+    if (radius <= 0 || pitch == 0 || t0Error <= 0 || used.empty())
+      throw cet::exception("RECO") << "Degenerate native helix seed";
+    std::sort(used.begin(), used.end());
+    used.erase(std::unique(used.begin(), used.end()), used.end());
+    for (auto i : used) {
+      if (i >= raw.size() || i > std::numeric_limits<uint16_t>::max())
+        throw cet::exception("RECO")
+            << "Native raw hit index exceeds source/parent representation";
+      if (raw[i].nStrawHits() != 1 || raw[i].timeVar() <= 0 || !std::isfinite(raw[i].timeVar()))
+        throw cet::exception("RECO") << "Invalid raw straw measurement for native seed";
+    }
+    // Existing HelixTool nLoops uses the first/last hit rather than z extrema.
+    std::stable_sort(used.begin(), used.end(),
+                     [&](size_t a, size_t b) { return raw[a].pos().z() > raw[b].pos().z(); });
+    // Use the HelixSeed conventions of AgnosticHelixFinder::saveHelix for
+    // t0, the time-cluster pointer, and the circle and pitch parameters.
+    HelixSeed seed;
+    seed._timeCluster = cluster;
+    seed._t0 = TrkT0(t0, t0Error);
+    seed._hhits.setParent(strawHits);
+    seed._helix._rcent = std::hypot(model.cx, model.cy);
+    seed._helix._fcent = std::atan2(model.cy, model.cx);
+    seed._helix._radius = radius;
+    seed._helix._lambda = pitch;
+    seed._helix._fz0 = std::remainder(phiAtZ0, CLHEP::twopi);
+    seed._helix._helicity = Helicity(static_cast<float>(pitch));
+    // Leave missing chi2 values undefined until the producer computes them.
+    seed._helix._chi2dXY = std::numeric_limits<float>::quiet_NaN();
+    seed._helix._chi2dZPhi = std::numeric_limits<float>::quiet_NaN();
+    for (auto i : used) {
+      ComboHit hit;
+      hit.init(raw[i], i); // copy actual measurement; rewrite only parent navigation.
+      const double measured = std::atan2(hit.pos().y() - model.cy, hit.pos().x() - model.cx);
+      const double predicted = phiAtZ0 + hit.pos().z() / pitch;
+      // Choose the turn nearest the predicted azimuth so phi is continuous through each winding.
+      hit._hphi = measured + CLHEP::twopi * std::round((predicted - measured) / CLHEP::twopi);
+      seed._hhits.push_back(std::move(hit));
+    }
+    seed._eDepAvg = seed._hhits.eDepAvg();
+    seed._status.merge(TrkFitFlag::helixOK);
+    // Repeat the HelixTool direction estimate from AgnosticHelixFinder::saveHelix.
+    HelixTool tool(&seed, &tracker);
+    float slope = 0, error = 0, chi2 = 0;
+    tool.dirOfProp(slope, error, chi2);
+    if (std::isfinite(slope) && std::isfinite(error) && error > 0 && std::isfinite(chi2)) {
+      seed._recoDir = HelixRecoDir(slope, error, chi2);
+      seed._propDir = seed._recoDir.predictDirection(directionSignificance_);
+    } else {
+      seed._recoDir = HelixRecoDir();
+      seed._propDir = TrkFitDirection::FitDirection::unknown;
+    }
+    // Check that KinKal can recover the original straw hits in the seed order.
+    ComboHitCollection::SHIV resolved;
+    auto const* parent = seed._hhits.fillStrawHitIndices(resolved, StrawIdMask::uniquestraw);
+    if (parent != &raw || resolved.size() != used.size())
+      throw cet::exception("RECO") << "Native seed failed raw measurement provenance check";
+    for (size_t j = 0; j < resolved.size(); ++j)
+      if (resolved[j] != used[j])
+        throw cet::exception("RECO") << "Native seed changed raw hit identity";
 
     // Repeat the circle and phi-z weighting from MergeHelices::findchisq so the
     // two chi2 values are available to filters before the merger runs.

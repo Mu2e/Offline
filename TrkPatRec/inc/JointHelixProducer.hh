@@ -10,10 +10,7 @@
 #include "Offline/CalorimeterGeom/inc/Calorimeter.hh"
 #include "Offline/TrackerGeom/inc/Tracker.hh"
 #include "Offline/RecoDataProducts/inc/HelixSeed.hh"
-// Enable runtime selection of the AVX2 preliminary straw score on supported CPUs.
-#define EXACT_VECTOR_PROBE 1
 #include "Offline/TrkPatRec/inc/JointHelixFit.hh"
-#undef EXACT_VECTOR_PROBE
 
 namespace mu2e {
 
@@ -203,10 +200,9 @@ namespace mu2e {
   private:
     // seed selection and input collections
     bool findMultipleHelices_, saveStrawClusters_;
-    std::array<size_t,2> caloStats_{};
     double maxSharedHitFraction_;
     unsigned adaptiveMode_;
-    bool skipImpossibleSupport_, protectedRequireCalo_;
+    bool protectedRequireCalo_;
     bool protectedEnabled_, protectedAudit_, protectedViable_;
     unsigned protectedMaxSeeds_;
     double protectedMaxEDep_;
@@ -237,7 +233,6 @@ namespace mu2e {
                                       double offset) const;
 
     void produce(art::Event& artEvent) override;
-    void endJob() override;
   };
 }
 
