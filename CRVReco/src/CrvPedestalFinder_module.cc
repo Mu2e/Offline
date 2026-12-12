@@ -1,6 +1,8 @@
 //
-// A module that finds the pedestals for Crv channels
+// A module that finds the pedestals for Crv channels.
 //
+// Alternatively, the CrvCalibration module can be run (together with the CrvRecoPulsesFinder module) which produces the pedestal and the calibration constants.
+// See e.g. PassN/CRV/CrvCalibration_extracted.fcl for the required reco pulse finder settings.
 //
 // Original Author: Ralf Ehrlich
 
@@ -41,12 +43,25 @@ namespace mu2e
       using Comment=fhicl::Comment;
       fhicl::Atom<std::string> crvDigiModuleLabel{Name("crvDigiModuleLabel"), Comment("module label for CrvDigis")};
       fhicl::Atom<bool>        useNZS{Name("useNZS"), Comment("use NZS data"), false};
-      fhicl::Atom<bool>        firstSampleOnly{Name("firstSampleOnly"), Comment("only use first sample of a hit"), true};
-      fhicl::Atom<int>         histBins{Name("histBins"), Comment("pedestal histogram bins"), 401};
-      fhicl::Atom<double>      histMin{Name("histMin"), Comment("start range of pedestal histogram"), 1799.5};
-      fhicl::Atom<double>      histMax{Name("histMax"), Comment("end range of pedestal histogram"), 2200.5};
-      fhicl::Atom<double>      maxADCspread{Name("maxADCspread"), Comment("maximum spread of ADC values within a waveform to be considered for the pedestal"), 20};
-      fhicl::Atom<double>      maxADCspreadFirstTwoSamples{Name("maxADCspreadFirstTwoSamples"), Comment("maximum spread of ADC values within first two samples to be considered for the pedestal"), 3};
+
+      //for NZS data
+      fhicl::Atom<double>      maxADCspread{Name("maxADCspread"), Comment("maximum spread of ADC values within a waveform for NZS data"), 8};
+
+      //if ZS data is used, apply the same cuts as the reco pulse finder for dark counts
+      fhicl::Atom<size_t> pedestalAdjustmentFirstPeakPos{Name("pedestalAdjustmentFirstPeakPos"), Comment("first allowed peak pos for precision pedestal adjustment for dark counts"), 3};
+      fhicl::Atom<size_t> pedestalAdjustmentLastPeakPos{Name("pedestalAdjustmentLastPeakPos"), Comment("last allowed peak pos for precision pedestal adjustment for dark counts"), 3};
+      fhicl::Atom<bool>   usePedestalAdjustmentSample10{Name("usePedestalAdjustmentSample10"), Comment("use sample 10 for pedestal adjustment for precision pedestal adjustment for dark counts"), false};
+      fhicl::Atom<bool>   usePedestalAdjustmentSample11{Name("usePedestalAdjustmentSample11"), Comment("use sample 11 for pedestal adjustment for precision pedestal adjustment for dark counts"), true};
+      fhicl::Atom<float>  pedestalAdjustmentFactorSample10{Name("pedestalAdjustmentFactorSample10"), Comment("pedestal adjustment factor for sample 10 for precision pedestal adjustment for dark counts"), 0.008};  //found from calibration run 124767 - reproduced in singlePEwaveform_v4
+      fhicl::Atom<float>  pedestalAdjustmentFactorSample11{Name("pedestalAdjustmentFactorSample11"), Comment("pedestal adjustment factor for sample 11 for precision pedestal adjustment for dark counts"), 0.012};  //found from calibration run 124767 - reproduced in singlePEwaveform_v4
+      fhicl::Atom<float>  pedestalAdjustmentMaxFluctuation{Name("pedestalAdjustmentMaxFluctuation"), Comment("maximum pedestal fluctuation for precision pedestal adjustment for dark counts"), 5};
+      fhicl::Atom<float>  minADCdifference{Name("minADCdifference"), Comment("minimum ADC difference above pedestal to distinguish dark counts from long baseline fluctuations that crossed the trigger threshold"), 7};  //7 without this cut, the pedestal value would be found to be too high
+
+      //same values as in calibration module
+      fhicl::Atom<int>         histBinsPedestal{Name("histBinsPedestal"), Comment("pedestal histogram bins"), 2000};
+      fhicl::Atom<double>      histMinPedestal{Name("histMinPedestal"), Comment("start range of pedestal histogram"), 1950.0};
+      fhicl::Atom<double>      histMaxPedestal{Name("histMaxPedestal"), Comment("end range of pedestal histogram"), 2150.0};
+
       fhicl::Atom<std::string> tmpDBfileName{Name("tmpDBfileName"), Comment("name of the tmp. DB file name for the pedestals")};
     };
 
@@ -60,11 +75,14 @@ namespace mu2e
     private:
     std::string        _crvDigiModuleLabel;
     bool               _useNZS;
-    bool               _firstSampleOnly;
-    int                _histBins;
-    double             _histMin, _histMax;
     double             _maxADCspread;
-    double             _maxADCspreadFirstTwoSamples;
+    int                _histBinsPedestal;
+    double             _histMinPedestal, _histMaxPedestal;
+    size_t             _pedestalAdjustmentFirstPeakPos, _pedestalAdjustmentLastPeakPos;
+    bool               _usePedestalAdjustmentSample10, _usePedestalAdjustmentSample11;
+    float              _pedestalAdjustmentFactorSample10, _pedestalAdjustmentFactorSample11;
+    float              _pedestalAdjustmentMaxFluctuation;
+    float              _minADCdifference;
     std::string        _tmpDBfileName;
     std::vector<TH1F*> _pedestalHists;
 
@@ -79,12 +97,18 @@ namespace mu2e
     art::EDAnalyzer(conf),
     _crvDigiModuleLabel(conf().crvDigiModuleLabel()),
     _useNZS(conf().useNZS()),
-    _firstSampleOnly(conf().firstSampleOnly()),
-    _histBins(conf().histBins()),
-    _histMin(conf().histMin()),
-    _histMax(conf().histMax()),
     _maxADCspread(conf().maxADCspread()),
-    _maxADCspreadFirstTwoSamples(conf().maxADCspreadFirstTwoSamples()),
+    _histBinsPedestal(conf().histBinsPedestal()),
+    _histMinPedestal(conf().histMinPedestal()),
+    _histMaxPedestal(conf().histMaxPedestal()),
+    _pedestalAdjustmentFirstPeakPos(conf().pedestalAdjustmentFirstPeakPos()),
+    _pedestalAdjustmentLastPeakPos(conf().pedestalAdjustmentLastPeakPos()),
+    _usePedestalAdjustmentSample10(conf().usePedestalAdjustmentSample10()),
+    _usePedestalAdjustmentSample11(conf().usePedestalAdjustmentSample11()),
+    _pedestalAdjustmentFactorSample10(conf().pedestalAdjustmentFactorSample10()),
+    _pedestalAdjustmentFactorSample11(conf().pedestalAdjustmentFactorSample11()),
+    _pedestalAdjustmentMaxFluctuation(conf().pedestalAdjustmentMaxFluctuation()),
+    _minADCdifference(conf().minADCdifference()),
     _tmpDBfileName(conf().tmpDBfileName())
   {
   }
@@ -106,52 +130,47 @@ namespace mu2e
         size_t channelIndex=barIndex*CRVId::nChanPerBar + SiPM;
         _pedestalHists.emplace_back(tfs->make<TH1F>(Form("crvPedestalHist_%lu",channelIndex),
                                                     Form("crvPedestalHist_%lu",channelIndex),
-                                                    _histBins,_histMin,_histMax));
+                                                    _histBinsPedestal,_histMinPedestal,_histMaxPedestal));
       }
     }
   }
 
   void CrvPedestalFinder::endJob()
   {
-    TF1 funcPedestal("f0", "gaus");
+    //this section is the same as the the calibration module
+    TF1 funcPedestal("pedestal", "gaus");
 
     std::ofstream outputFile;
     outputFile.open(_tmpDBfileName);
+    if(!outputFile.is_open()) throw cet::exception("CRVPEDESTAL") << "Couldn't create output txt file " << _tmpDBfileName << ".";
     outputFile<<"TABLE CRVSiPM"<<std::endl;
-    outputFile<<"#channel, pedestal, calibPulseHeight, calibPulseArea"<<std::endl;
+    outputFile<<"#channel,pedestal,calibPulseHeight,calibPulseArea"<<std::endl;
 
     for(size_t channel=0; channel<_pedestalHists.size(); ++channel)
     {
-      TH1F *hist=_pedestalHists.at(channel);
-      if(hist->Integral(1,hist->GetNbinsX())<100) //not enough data
+      TH1F *hist;
+      double pedestal=-1;  //real pedestals are always positive
+
+      hist=_pedestalHists.at(channel);
+      if(hist->Integral(1,hist->GetNbinsX())>=100) //need a minimum number of entries
       {
-        outputFile<<channel<<","<<0<<",-1,-1"<<std::endl;
-        if(!_invalidChannels.count(channel)) ++_failedPedestals;
-        continue;
+        int maxbinPedestal = hist->GetMaximumBin();
+        double peakPedestal = hist->GetBinCenter(maxbinPedestal);
+        funcPedestal.SetRange(peakPedestal-4,peakPedestal+4);
+        funcPedestal.SetParameter(1,peakPedestal);
+        //fit needs L option to allow empty bins in between that are due to the discrete nature of the ADC samples
+        if(hist->Fit(&funcPedestal,"LQR")==0)  //check if fit failed
+        {
+          pedestal=funcPedestal.GetParameter(1);
+        }
       }
 
-/*
-      int n=hist->GetNbinsX();
-      double overflow=hist->GetBinContent(0)+hist->GetBinContent(n+1);
-      if(overflow/((double)hist->GetEntries())>0.1) //too much underflow/overflow. something may be wrong.
-      {
-        outputFile<<channel<<","<<0<<",-1,-1"<<std::endl;
-        if(!_invalidChannels.count(channel)) ++_failedPedestals;
-        continue;
-      }
-*/
+      outputFile<<channel<<","<<pedestal<<",-1,-1"<<std::endl;  //write to DB text file
 
-      int maxbinPedestal = hist->GetMaximumBin();
-      double peakPedestal = hist->GetBinCenter(maxbinPedestal);
-      funcPedestal.SetRange(peakPedestal-4,peakPedestal+4);
-      funcPedestal.SetParameter(1,peakPedestal);
-      if(hist->Fit(&funcPedestal, "0QR")!=0)  //check if fit failed
+      if(!_invalidChannels.count(channel)) //ignore channels that don't exist
       {
-        outputFile<<channel<<","<<0<<",-1,-1"<<std::endl;
-        if(!_invalidChannels.count(channel)) ++_failedPedestals;
-        continue;
+        if(pedestal<0) ++_failedPedestals;
       }
-      outputFile<<channel<<","<<funcPedestal.GetParameter(1)<<",-1,-1"<<std::endl;  //only print out pedestal values
     }
 
     outputFile.close();
@@ -174,28 +193,70 @@ namespace mu2e
       _first=false;
     }
 
-    for(auto iter=crvDigiCollection->begin(); iter!=crvDigiCollection->end(); ++iter)
+    for(size_t i=0; i<crvDigiCollection->size(); ++i)
     {
-      int barIndex = iter->GetScintillatorBarIndex().asInt();
-      int SiPM = iter->GetSiPMNumber();
-      int channelIndex=barIndex*CRVId::nChanPerBar+SiPM;
-      auto hist = _pedestalHists.at(channelIndex);
+      const CrvDigi &digi = crvDigiCollection->at(i);
+      const std::vector<int16_t> &ADCs = digi.GetADCs();
+      size_t channel = digi.GetScintillatorBarIndex().asUint()*CRVId::nChanPerBar + digi.GetSiPMNumber();
 
-      if(_firstSampleOnly)
+      auto hist = _pedestalHists.at(channel);
+
+      if(_useNZS)
       {
-        if(fabs(iter->GetADCs().at(0)-iter->GetADCs().at(1))>=_maxADCspreadFirstTwoSamples) continue;
+        //we don't have any NZS data yet, so this part couldn't be tested, yet
+        auto minmaxTest = std::minmax_element(ADCs.begin(),ADCs.end());
+        if(*minmaxTest.second-*minmaxTest.first>_maxADCspread) continue;  //ignore waveforms that fluctuate too much.
+                                                                          //they probably contain a signal or noise pulse
 
-        hist->Fill(iter->GetADCs().at(0));
-        continue;
+        for(size_t j=0; j<ADCs.size(); ++j)
+        {
+          hist->Fill(ADCs[j]);
+        }
       }
-
-      auto minmaxTest = std::minmax_element(iter->GetADCs().begin(),iter->GetADCs().end());
-      if(*minmaxTest.second-*minmaxTest.first>_maxADCspread) continue;  //ignore waveforms that fluctuate too much.
-                                                                        //they probably contain a signal or noise pulse
-
-      for(size_t i=0; i<iter->GetADCs().size(); ++i)
+      else
       {
-        hist->Fill(iter->GetADCs()[i]);
+        //pulse selection and pedestal adjustment from the reco pulse finder
+
+        //check if two consecutive digis are continuations of each other
+        //these digis are not used since their pedestals cannot be determined precisely.
+        //(digis are ordered by time in each channel)
+        auto continues = [](const CrvDigi &digi, const CrvDigi &nextDigi)
+        {
+          return digi.GetScintillatorBarIndex()==nextDigi.GetScintillatorBarIndex() &&
+                 digi.GetSiPMNumber()==nextDigi.GetSiPMNumber() &&
+                 digi.GetStartTDC()+digi.GetADCs().size()==nextDigi.GetStartTDC();
+        };
+
+        //check if the current digi is a continuation of the previous digi
+        if(i>0 && continues(crvDigiCollection->at(i-1),digi)) continue;
+        //check if the next digi is a continuation of the current digi
+        if(i+1<crvDigiCollection->size() && continues(digi,crvDigiCollection->at(i+1))) continue;
+
+        //get a more precise pedestal using the 1st, 11th, 12th (indices 0, 10, 11) ADC sample.
+        //the last ADC sample is typically in an undershoot which depends on the pulse height.
+        //a correction for this undershoot needs to be applied.
+        //this correction factor is found from an average single PE waveform and requires that the peak is at a certain index.
+        //ignore pulse if peak is outside of index range or if the difference between 1st sample and adjusted 12th sample is too large.
+        if(ADCs.size()<12 && (_usePedestalAdjustmentSample10 || _usePedestalAdjustmentSample11)) continue;
+
+        auto ADCpeak=std::max_element(ADCs.begin(),ADCs.end());
+        size_t  ADCpeakPos=std::distance(ADCs.begin(),ADCpeak);
+        if(ADCpeakPos<_pedestalAdjustmentFirstPeakPos || ADCpeakPos>_pedestalAdjustmentLastPeakPos) continue;
+
+        std::vector<float> samples;
+        samples.push_back((float)ADCs.at(0));
+
+        float ADCpeakHeight=*ADCpeak-ADCs.at(0);
+        if(_usePedestalAdjustmentSample10) samples.push_back(ADCs.at(10)+_pedestalAdjustmentFactorSample10*ADCpeakHeight);
+        if(_usePedestalAdjustmentSample11) samples.push_back(ADCs.at(11)+_pedestalAdjustmentFactorSample11*ADCpeakHeight);
+
+        auto [minSample, maxSample] = std::minmax_element(samples.begin(),samples.end());
+        if(*maxSample-*minSample>_pedestalAdjustmentMaxFluctuation) continue;
+        float pedestal = std::accumulate(samples.begin(),samples.end(), 0.0)/samples.size();
+
+        if(*ADCpeak-pedestal<_minADCdifference) continue; //this cut removes long baseline fluctuations that crossed the trigger threshold
+
+        hist->Fill(pedestal);
       }
     }
   }

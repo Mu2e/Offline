@@ -120,6 +120,16 @@ cet_build_plugin(CrvTimeOffsets art::module
       Offline::RecoDataProducts
 )
 
+cet_build_plugin(CrvSectorTimeOffsets art::module
+    REG_SOURCE src/CrvSectorTimeOffsets_module.cc
+    LIBRARIES REG
+      art_root_io::TFileService_service
+      Offline::CRVReco
+
+      Offline::DataProducts
+      Offline::RecoDataProducts
+)
+
 cet_build_plugin(PrintCrvChannelMap art::module
     REG_SOURCE src/PrintCrvChannelMap_module.cc
     LIBRARIES REG

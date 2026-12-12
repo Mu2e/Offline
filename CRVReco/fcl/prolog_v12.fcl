@@ -1,17 +1,28 @@
 BEGIN_PROLOG
 
+    #shared table for the pedestal adjustments used by the standalone pedestal finder
+    #and by the reco pulse finder (requires pedestalAdjustment: true) when used for dark-count calibration
+    CrvPedestalAdjustmentTable:
+    {
+      #only dark counts with their peaks at sample index 3 are considered
+      pedestalAdjustmentFirstPeakPos   : 3
+      pedestalAdjustmentLastPeakPos    : 3
+      usePedestalAdjustmentSample10    : false
+      usePedestalAdjustmentSample11    : true
+      pedestalAdjustmentFactorSample10 : 0.008  #found from calibration run 124767 - reproduced in singlePEwaveform_v4
+      pedestalAdjustmentFactorSample11 : 0.012  #found from calibration run 124767 - reproduced in singlePEwaveform_v4
+      pedestalAdjustmentMaxFluctuation : 5
+    }
+
     CrvPedestalFinder:
     {
       module_type               : CrvPedestalFinder
       crvDigiModuleLabel        : "CrvDigi"
       useNZS                    : false
-      firstSampleOnly           : true
-      histBins                  : 401
-      histMin                   : 1799.5
-      histMax                   : 2200.5
-      maxADCspread              : 5  #if the entire waveform is used for NZS data
-      maxADCspreadFirstTwoSamples : 3   #if only the first sample is used for ZS data (in this case, the cut is a check that the first sample is not already part of the pulse)
+      maxADCspread              : 8  #used for NZS only
+      minADCdifference          : 7  #matches the setting in PassN/CRV/CrvCalibration_extracted.fcl
       tmpDBfileName             : "pedestals.txt"
+      @table::CrvPedestalAdjustmentTable
     }
 
     CrvCalibration:
@@ -37,11 +48,15 @@ BEGIN_PROLOG
       module_type               : CrvRecoPulsesFinder
       crvDigiModuleLabel        : "CrvDigi"
       NZSdata                   : false //use CrvDigis with NZS instance label
-      pedestalUndershootThreshold : 6.0 //if 1st ADC sample is below DB pedestal by this threshold value, use 1st ADC sample as pedestal.
+      pedestalUndershootThreshold : 4.0 //if 1st ADC sample is below DB pedestal by this threshold value, use 1st ADC sample as pedestal.
                                         //e.g. -10000 forces it to always use the 1st ADC sample.
                                         //e.g. 10000 prevents it from using the 1st ADC sample.
       minADCdifference          : 40    //minimum ADC difference above pedestal to be considered for reconstruction
                                         //corresponds to 3.5 PEs
+                                        //set to 7 for dark count calibration - same as in PassN/CRV/CrvCalibration_extracted.fcl
+      pedestalAdjustment        : false //false for cosmics
+                                        //true for dark counts
+      @table::CrvPedestalAdjustmentTable  //for dark count calibration - requires pedestalAdjustment:true
       defaultBeta               : 15.0  //15.0ns for regular pulses
                                         //10.0ns for dark noise pulses used for calibration
                                         //used for initialization of fit function

@@ -130,9 +130,10 @@ namespace mu2e
       int   _pad;
       int   _feb1, _feb2;
       int   _fpga1, _fpga2;
+      bool  _useGaussianFit;
       TH1F* _h;
-      Plot(int pad, int feb1, int feb2, int fpga1, int fpga2, std::map<std::pair<int,int>,TH1F*> &histTimeDiffs) :
-           _pad(pad), _feb1(feb1), _feb2(feb2), _fpga1(fpga1), _fpga2(fpga2)
+      Plot(int pad, int feb1, int feb2, int fpga1, int fpga2, std::map<std::pair<int,int>,TH1F*> &histTimeDiffs, bool useGaussianFit=true) :
+           _pad(pad), _feb1(feb1), _feb2(feb2), _fpga1(fpga1), _fpga2(fpga2), _useGaussianFit(useGaussianFit)
       {
         std::pair<int,int> histIndex(feb1*CRVId::nFPGAPerFEB+fpga1,feb2*CRVId::nFPGAPerFEB+fpga2);
         art::ServiceHandle<art::TFileService> tfs;
@@ -145,7 +146,7 @@ namespace mu2e
       {
         c->cd(_pad);
         _h->Draw();
-        float mean=_h->GetMean();  //TODO: get the mean from a Gaussian fit (where possible)
+        float mean=_h->GetMean();
         if(_h->Integral(1,300)<25) //TODO: use a better cutoff
         {
           std::cerr<<"Couldn't find the mean for histogram "<<_h->GetName()<<"."<<std::endl;
@@ -153,7 +154,15 @@ namespace mu2e
         else
         {
           std::pair<int,int> histIndex(_feb1*CRVId::nFPGAPerFEB+_fpga1,_feb2*CRVId::nFPGAPerFEB+_fpga2);
-          measuredTimeDiffs[histIndex]=mean;
+          if(_useGaussianFit)
+          {
+            TF1 f("timeDiff", "gaus");
+            f.SetRange(mean-10.0,mean+10.0);
+            f.SetParameter(1,mean);
+            if(_h->Fit(&f,"QR")==0) measuredTimeDiffs[histIndex]=f.GetParameter(1);
+            else std::cerr<<"Couldn't fit the time difference distribution for histogram "<<_h->GetName()<<"."<<std::endl;
+          }
+          else measuredTimeDiffs[histIndex]=mean;
         }
       }
     };
@@ -185,13 +194,30 @@ namespace mu2e
   void CrvTimeOffsets::PreparePlots() //create all required histograms of time differences between FPGAs
   {
     //(1) compare FPGAs of one FEB
+    //Loop through all FEBs. Distinguish between 3 types. Special cases are listed in the fcl file.
+    //- regular offset (not listed in the fcl):
+    //                  channels from FPGAs 0/2, 1/3 sit underneath each other
+    //                  channels from FPGAs 0/3 have small overlaps
+    //                    ---3-----2----
+    //                  ---1-----0----
+    //- reverse offset (specialFEBsType1 in the fcl):
+    //                  channels from FPGAs 0/2, 1/3 sit underneath each other
+    //                  channels from FPGAs 1/2 have small overlaps
+    //                  ---3-----2----
+    //                    ---1-----0----
+    //- muon taggers (specialFEBsType2 in the fcl):
+    //                  channels from FPGAs 0, 1, 2, 3 sit next to each other
+    //                  -0--1--2--3-
+    //                  -0--1--2--3-
+    //                  -0--1--2--3-
+    //                  -0--1--2--3-
     for(int feb : _febs)
     {
       std::string pageName(Form("FEB %i",feb+1));
       _plotPages.emplace_back(pageName);
       if(std::find(_specialFEBsType1.begin(),_specialFEBsType1.end(),feb)!=_specialFEBsType1.end()) //reverse offset
       {
-        _plotPages.back()._plots.emplace_back(1,feb,feb,0,1,_histTimeDiffs);
+        _plotPages.back()._plots.emplace_back(1,feb,feb,0,2,_histTimeDiffs);
         _plotPages.back()._plots.emplace_back(2,feb,feb,1,3,_histTimeDiffs);
         _plotPages.back()._plots.emplace_back(3,feb,feb,1,2,_histTimeDiffs);
       }
@@ -210,7 +236,24 @@ namespace mu2e
     }
 
     //(2) compare both FEBs at a module's readout side
-    //module 8 is for the muon taggers
+    //Loop through all modules. Distinguish between different types listed in the fcl in moduleConfigs.
+    //- muon tagger true (for extracted position: muon taggers are treated as module 8)
+    //                  (moduleFEB) (moduleFEB+1)
+    //                  -0--1--2--3--0--1--2--3-
+    //                  -0--1--2--3--0--1--2--3-
+    //                  -0--1--2--3--0--1--2--3-
+    //                  -0--1--2--3--0--1--2--3-
+    //            - compare FPGA 3 of moduleFEB with FPGA 0 of moduleFEB+1
+    //- muon tagger false:
+    //                        ---3-----2----  (moduleFEB+1)
+    //                      ---1-----0----    (moduleFEB+1)
+    //                    ---3-----2----      (moduleFEB)
+    //                  ---1-----0----        (moduleFEB)
+    //     - two readout sides
+    //            - compare FPGA 3 of moduleFEB+0 with FPGA 1 of moduleFEB+1
+    //            - compare FPGA 3 of moduleFEB+2 with FPGA 1 of moduleFEB+3 (for opposite side)
+    //     - one readout side
+    //            - compare FPGA 3 of moduleFEB+0 with FPGA 1 of moduleFEB+1
     for(auto moduleConfig : _moduleConfigs)
     {
       std::string pageName(Form("Module %s (FEBs on same side)",moduleConfig.name().c_str()));
@@ -234,6 +277,16 @@ namespace mu2e
     }
 
     //(3) compare neighboring modules
+    //Loop through all modules. Compare with module listed as neighborName in moduleConfigs.
+    //                    (neighborModuleFEB+1)        ---3-----2--- ---3----2---  (moduleFEB+1)
+    //                    (neighborModuleFEB+1)      ---1-----0--- ---1----0---    (moduleFEB+1)
+    //                    (neighborModuleFEB)      ---3-----2--- ---3----2---      (moduleFEB)
+    //                    (neighborModuleFEB)    ---1-----0--- ---1----0---        (moduleFEB)
+    //     - two readout sides
+    //            - compare FPGA 1 of moduleFEB+0 with FPGA 2 of neighborModuleFEB+1
+    //            - compare FPGA 1 of moduleFEB+2 with FPGA 2 of neighborModuleFEB+3 (for opposite side)
+    //     - one readout side
+    //            - compare FPGA 1 of moduleFEB+0 with FPGA 2 of neighborModuleFEB+1
     for(auto moduleConfig : _moduleConfigs)
     {
       std::string neighborName = moduleConfig.neighborName();
@@ -264,6 +317,10 @@ namespace mu2e
     }
 
     //(4) compare FEBs of opposite readout sides
+    //Loop through all modules and check if they are listed as checkOppositeSides in the fcl
+    //Only done for modules Ex_0 and T2_0 in the extracted position
+    //Compare FPGA 0 of moduleFEB+0 with FPGA 0 of moduleFEB+2
+    //Don't do a Gaussian fit on the distribution, since the hits are distributed over the entire length of the module
     for(auto moduleConfig : _moduleConfigs)
     {
       std::string moduleName = moduleConfig.name();
@@ -271,7 +328,7 @@ namespace mu2e
       {
         std::string pageName(Form("Module %s (FEBs on opposite sides)",moduleName.c_str()));
         _plotPages.emplace_back(pageName);
-        _plotPages.back()._plots.emplace_back(1,moduleConfig.firstFEB()+0,moduleConfig.firstFEB()+2,0,0,_histTimeDiffs);
+        _plotPages.back()._plots.emplace_back(1,moduleConfig.firstFEB()+0,moduleConfig.firstFEB()+2,0,0,_histTimeDiffs,false);
       }
     }
   }
