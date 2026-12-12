@@ -26,7 +26,8 @@ namespace mu2e {
                double Z_HPGe, double HoleR, double HoleL,
                double Capsule_Wallthick, double Capsule_Windowthick,
                double Capsule_Endthick, double Capsule_Walllength,
-               double WindowD, double EndcapD, double AirD, double offset_HPGe,
+               double WindowD, double EndcapD, double AirD,
+               double offsetX_HPGe, double offsetY_HPGe,
                CLHEP::Hep3Vector const & originInMu2e = CLHEP::Hep3Vector(),
                CLHEP::HepRotation const & rotation = CLHEP::HepRotation()
               ):
@@ -41,7 +42,8 @@ namespace mu2e {
       _Z_HPGe(Z_HPGe), _HoleR(HoleR), _HoleL(HoleL),
       _Capsule_Wallthick(Capsule_Wallthick), _Capsule_Windowthick(Capsule_Windowthick),
       _Capsule_Endthick(Capsule_Endthick), _Capsule_Walllength(Capsule_Walllength),
-      _WindowD(WindowD), _EndcapD(EndcapD), _AirD(AirD), _offset_HPGe(offset_HPGe),
+      _WindowD(WindowD), _EndcapD(EndcapD), _AirD(AirD),
+      _offsetX_HPGe(offsetX_HPGe), _offsetY_HPGe(offsetY_HPGe),
       _originInMu2e(originInMu2e),
       _rotation(rotation)
     {}
@@ -67,7 +69,8 @@ namespace mu2e {
     double WindowD()                         const {return _WindowD;}
     double EndcapD()                         const {return _EndcapD;}
     double AirD()                            const {return _AirD;}
-    double offset_HPGe()                     const {return _offset_HPGe;}
+    double offsetX_HPGe()                    const {return _offsetX_HPGe;}
+    double offsetY_HPGe()                    const {return _offsetY_HPGe;}
 
 
     CLHEP::Hep3Vector const &  originInMu2e() const { return _originInMu2e; }
@@ -101,7 +104,8 @@ namespace mu2e {
     double _WindowD;
     double _EndcapD;
     double _AirD;
-    double _offset_HPGe;
+    double _offsetX_HPGe;
+    double _offsetY_HPGe;
 
     CLHEP::Hep3Vector  _originInMu2e;
     CLHEP::HepRotation _rotation; // wrt to parent volume

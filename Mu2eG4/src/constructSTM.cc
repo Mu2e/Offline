@@ -3391,7 +3391,8 @@ namespace mu2e {
      const double AirD_HPGe     = pHPGeDetectorParams.AirD();
 
      const double Z_HPGe       =  pHPGeDetectorParams.Z_HPGe();
-     const double offset_HPGe  =  pHPGeDetectorParams.offset_HPGe();
+     const double offsetX_HPGe =  pHPGeDetectorParams.offsetX_HPGe();
+     const double offsetY_HPGe =  pHPGeDetectorParams.offsetY_HPGe();
 
      const double HoleR_HPGe   =  pHPGeDetectorParams.HoleR();
      const double HoleL_HPGe   =  pHPGeDetectorParams.HoleL();
@@ -3419,7 +3420,7 @@ namespace mu2e {
      VolumeInfo fHPGePV;
      fHPGePV.name = "fHPGePV";
      fHPGePV.solid = HPGe_Detector;
-     G4ThreeVector stmHPGeCrystalInParent = STMShieldingRef + G4ThreeVector(-offset_Spot + offset_HPGe - (WindowD_HPGe + AirD_HPGe + Capsule_Windowthick + CrystalL_HPGe/2)*sqrt(2)/2, 0., Front_T +  Z_HPGe + (WindowD_HPGe + AirD_HPGe + Capsule_Windowthick + CrystalL_HPGe/2)*sqrt(2)/2);
+     G4ThreeVector stmHPGeCrystalInParent = STMShieldingRef + G4ThreeVector(-offset_Spot + offsetX_HPGe - (WindowD_HPGe + AirD_HPGe + Capsule_Windowthick + CrystalL_HPGe/2)*sqrt(2)/2, offsetY_HPGe, Front_T +  Z_HPGe + (WindowD_HPGe + AirD_HPGe + Capsule_Windowthick + CrystalL_HPGe/2)*sqrt(2)/2);
 
      if(pHPGeDetectorParams.build()){
                       finishNesting(fHPGePV,
@@ -3440,7 +3441,7 @@ namespace mu2e {
      VolumeInfo HolePV;
      HolePV.name = "HolePV";
      HolePV.solid = HPGe_Hole;
-     G4ThreeVector stmHPGeHoleInParent = STMShieldingRef + G4ThreeVector(-offset_Spot + offset_HPGe - (WindowD_HPGe + AirD_HPGe + Capsule_Windowthick + CrystalL_HPGe - HoleL_HPGe/2)*sqrt(2)/2, 0., Front_T + Z_HPGe + (WindowD_HPGe + AirD_HPGe + Capsule_Windowthick + CrystalL_HPGe - HoleL_HPGe/2)*sqrt(2)/2);
+     G4ThreeVector stmHPGeHoleInParent = STMShieldingRef + G4ThreeVector(-offset_Spot + offsetX_HPGe - (WindowD_HPGe + AirD_HPGe + Capsule_Windowthick + CrystalL_HPGe - HoleL_HPGe/2)*sqrt(2)/2, offsetY_HPGe, Front_T + Z_HPGe + (WindowD_HPGe + AirD_HPGe + Capsule_Windowthick + CrystalL_HPGe - HoleL_HPGe/2)*sqrt(2)/2);
 
      if(pHPGeDetectorParams.build()){
                       finishNesting(HolePV,
@@ -3461,7 +3462,7 @@ namespace mu2e {
      VolumeInfo HPGe_fEndcapPV;
      HPGe_fEndcapPV.name = "HPGe_fEndcapPV";
      HPGe_fEndcapPV.solid = HPGe_Endcap;
-     G4ThreeVector stmHPGeEndcapInParent = STMShieldingRef + G4ThreeVector(-offset_Spot + offset_HPGe - EndcapL_HPGe*sqrt(2)/4, 0., Front_T + Z_HPGe + EndcapL_HPGe*sqrt(2)/4);
+     G4ThreeVector stmHPGeEndcapInParent = STMShieldingRef + G4ThreeVector(-offset_Spot + offsetX_HPGe - EndcapL_HPGe*sqrt(2)/4, offsetY_HPGe, Front_T + Z_HPGe + EndcapL_HPGe*sqrt(2)/4);
 
      if(pHPGeDetectorParams.build()){
                       finishNesting(HPGe_fEndcapPV,
@@ -3483,7 +3484,7 @@ namespace mu2e {
      VolumeInfo fWindowPVHPGe;
      fWindowPVHPGe.name = "fWindowPVHPGe";
      fWindowPVHPGe.solid = WindowHPGe;
-     G4ThreeVector stmHPGeWindowInParent = STMShieldingRef + G4ThreeVector(-offset_Spot + offset_HPGe - WindowD_HPGe*sqrt(2)/4, 0., Front_T + Z_HPGe + WindowD_HPGe*sqrt(2)/4);
+     G4ThreeVector stmHPGeWindowInParent = STMShieldingRef + G4ThreeVector(-offset_Spot + offsetX_HPGe - WindowD_HPGe*sqrt(2)/4, offsetY_HPGe, Front_T + Z_HPGe + WindowD_HPGe*sqrt(2)/4);
 
      if(pHPGeDetectorParams.build()){
                       finishNesting(fWindowPVHPGe,
@@ -3516,8 +3517,8 @@ namespace mu2e {
      HPGe_CapsulePV34.name = "HPGe_CapsulePV34";
      HPGe_CapsulePV34.solid = HPGe_Capsule34;
 
-     G4ThreeVector stmHPGeCapsule12InParent = STMShieldingRef + G4ThreeVector(-offset_Spot + offset_HPGe - (WindowD_HPGe + AirD_HPGe + Capsule_Walllength/2)*sqrt(2)/2, 0., Front_T + Z_HPGe + (WindowD_HPGe + AirD_HPGe + Capsule_Walllength/2)*sqrt(2)/2);
-     G4ThreeVector stmHPGeCapsule34InParent = STMShieldingRef + G4ThreeVector(-offset_Spot + offset_HPGe - (WindowD_HPGe + AirD_HPGe + Capsule_Walllength - Capsule_Endthick/2)*sqrt(2)/2, 0., Front_T + Z_HPGe + (WindowD_HPGe + AirD_HPGe + Capsule_Walllength - Capsule_Endthick/2)*sqrt(2)/2);
+     G4ThreeVector stmHPGeCapsule12InParent = STMShieldingRef + G4ThreeVector(-offset_Spot + offsetX_HPGe - (WindowD_HPGe + AirD_HPGe + Capsule_Walllength/2)*sqrt(2)/2, offsetY_HPGe, Front_T + Z_HPGe + (WindowD_HPGe + AirD_HPGe + Capsule_Walllength/2)*sqrt(2)/2);
+     G4ThreeVector stmHPGeCapsule34InParent = STMShieldingRef + G4ThreeVector(-offset_Spot + offsetX_HPGe - (WindowD_HPGe + AirD_HPGe + Capsule_Walllength - Capsule_Endthick/2)*sqrt(2)/2, offsetY_HPGe, Front_T + Z_HPGe + (WindowD_HPGe + AirD_HPGe + Capsule_Walllength - Capsule_Endthick/2)*sqrt(2)/2);
 
 
     if(pHPGeDetectorParams.build()){

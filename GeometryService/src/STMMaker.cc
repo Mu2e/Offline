@@ -915,7 +915,7 @@ namespace mu2e {
     rotHPGe.rotateY(45*CLHEP::degree);
 
     const CLHEP::HepRotation _HPGeRotation     =  rotHPGe;
-    const CLHEP::Hep3Vector  _HPGeOffsetInMu2e = _STMShieldingRef + CLHEP::Hep3Vector(-_STM_SSCoffset_Spot + _HPGeoffset_HPGe, 0., _HPGeZ_HPGe);
+    const CLHEP::Hep3Vector  _HPGeOffsetInMu2e = _STMShieldingRef + CLHEP::Hep3Vector(-_STM_SSCoffset_Spot + _HPGeoffsetX_HPGe, _HPGeoffsetY_HPGe, _HPGeZ_HPGe);
           stm._pSTMHPGeDetectorParams = std::unique_ptr<HPGeDetector>
           (new HPGeDetector(_HPGeBuild,
                             _HPGecrystalMaterial,
@@ -937,7 +937,8 @@ namespace mu2e {
                             _HPGeWindowD,
                             _HPGeEndcapD,
                             _HPGeAirD,
-                            _HPGeoffset_HPGe,
+                            _HPGeoffsetX_HPGe,
+                            _HPGeoffsetY_HPGe,
                             _HPGeOffsetInMu2e,
                             _HPGeRotation));
 
@@ -2383,7 +2384,26 @@ namespace mu2e {
     _HPGeWindowD              = _config.getDouble("stm.HPGe.WindowD");
     _HPGeEndcapD              = _config.getDouble("stm.HPGe.EndcapD");
     _HPGeAirD                 = _config.getDouble("stm.HPGe.AirD");
-    _HPGeoffset_HPGe          = _config.getDouble("stm.HPGe.offset_HPGe");
+    // A config that states offsetY_HPGe must state x as offsetX_HPGe. One
+    // without it (STM_v08, v09) gives x as offset_HPGe and leaves y at 0.
+    // Mixing the two namings is refused rather than one silently ignored.
+    if (_config.hasName("stm.HPGe.offsetY_HPGe")) {
+      if (_config.hasName("stm.HPGe.offset_HPGe")) {
+        throw cet::exception("GEOM")
+          << "STMMaker: stm.HPGe.offsetY_HPGe is set, so the x offset must be given as "
+          << "stm.HPGe.offsetX_HPGe; remove stm.HPGe.offset_HPGe.\n";
+      }
+      _HPGeoffsetX_HPGe       = _config.getDouble("stm.HPGe.offsetX_HPGe");
+      _HPGeoffsetY_HPGe       = _config.getDouble("stm.HPGe.offsetY_HPGe");
+    } else {
+      if (_config.hasName("stm.HPGe.offsetX_HPGe")) {
+        throw cet::exception("GEOM")
+          << "STMMaker: stm.HPGe.offsetX_HPGe is set without stm.HPGe.offsetY_HPGe; "
+          << "state both, or give the x offset alone as stm.HPGe.offset_HPGe.\n";
+      }
+      _HPGeoffsetX_HPGe       = _config.getDouble("stm.HPGe.offset_HPGe");
+      _HPGeoffsetY_HPGe       = 0.;
+    }
 
     _LaBrBuild                = _config.getBool("stm.LaBr.build");
     _LaBrcrystalMaterial      = _config.getString("stm.LaBr.crystalMaterial");

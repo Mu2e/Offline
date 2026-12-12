@@ -408,7 +408,8 @@ namespace mu2e {
     double _HPGeWindowD;
     double _HPGeEndcapD;
     double _HPGeAirD;
-    double _HPGeoffset_HPGe;
+    double _HPGeoffsetX_HPGe;
+    double _HPGeoffsetY_HPGe;
 
     bool   _LaBrBuild;
     std::string _LaBrcrystalMaterial;

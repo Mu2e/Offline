@@ -197,7 +197,8 @@ double  stm.HPGe.Capsule_Walllength                = 130;
 double  stm.HPGe.WindowD                           = 1.5;
 double  stm.HPGe.EndcapD                           = 1.5;
 double  stm.HPGe.AirD                              = 4.0;
-double  stm.HPGe.offset_HPGe                       = -10;
+double  stm.HPGe.offsetX_HPGe                      = -10;
+double  stm.HPGe.offsetY_HPGe                      = 0;
 
 // ===================================================================
 // DOWNSTREAM: STM SHIELD HOUSE
