@@ -1,6 +1,7 @@
 //
-// A module that finds the calibration constants for Crv channels
-//
+// A module that finds the pedestals and calibration constants for Crv channels.
+// This module must be run together with the CrvRecoPulsesFinder module.
+// See e.g. PassN/CRV/CrvCalibration_extracted.fcl for the required reco pulse finder settings.
 //
 // Original Author: Ralf Ehrlich
 
@@ -74,6 +75,7 @@ namespace mu2e
     void endJob();
     bool Find1PEpeak(TH1F *hist, TSpectrum &spectrum, TF1 &function, double &OnePEpeak, double minPeak, double maxFitDifference);
     bool Find2PEpeak(TH1F *hist, TF1 &function2PE, double OnePEpeak, double &TwoPEpeak);
+    void CheckRecoPulses(const art::Event &event, const art::Handle<CrvRecoPulseCollection> &crvRecoPulseCollection);
 
     private:
     std::string        _crvRecoPulsesModuleLabel;
@@ -100,6 +102,8 @@ namespace mu2e
     int                                      _failedPedestal{0};
     int                                      _failedCalibHeight{0};
     int                                      _failedCalibArea{0};
+
+    art::ProcessHistoryID                    _lastProcessHistoryID;
   };
 
 
@@ -149,22 +153,20 @@ namespace mu2e
         //produce histograms also for non-existing channels to get a continuously running index
         size_t channelIndex=barIndex*CRVId::nChanPerBar + SiPM;
         _pedestalHists.emplace_back(tfs->make<TH1F>(Form("crvPedestalHist_%lu",channelIndex),
-                                                 Form("crvPedestalHist_%lu",channelIndex),
-                                                 _histBinsPedestal,_histMinPedestal,_histMaxPedestal));
+                                                    Form("crvPedestalHist_%lu",channelIndex),
+                                                   _histBinsPedestal,_histMinPedestal,_histMaxPedestal));
         _calibHistsPulseArea.emplace_back(tfs->make<TH1F>(Form("crvCalibrationHistPulseArea_%lu",channelIndex),
-                                                 Form("crvCalibrationHistPulseArea_%lu",channelIndex),
-                                                 _histBinsPulseArea,0,_histMaxPulseArea));
+                                                          Form("crvCalibrationHistPulseArea_%lu",channelIndex),
+                                                          _histBinsPulseArea,0,_histMaxPulseArea));
         _calibHistsPulseHeight.emplace_back(tfs->make<TH1F>(Form("crvCalibrationHistPulseHeight_%lu",channelIndex),
-                                                 Form("crvCalibrationHistPulseHeight_%lu",channelIndex),
-                                                 _histBinsPulseHeight,0,_histMaxPulseHeight));
+                                                            Form("crvCalibrationHistPulseHeight_%lu",channelIndex),
+                                                            _histBinsPulseHeight,0,_histMaxPulseHeight));
       }
     }
   }
 
   void CrvCalibration::endJob()
   {
-    art::ServiceHandle<art::TFileService> tfs;
-
     TF1 funcPedestal("pedestal", "gaus");
     TF1 function("calibPeak1PE","gaus");
     TF1 function2PE("calibPeak2PE","gaus");
@@ -183,7 +185,6 @@ namespace mu2e
       double calibValue[2]={-1,-1}; //read calibration constants are always positive
 
       //histogram for pedestal
-      //updates the preliminary pedestal found before by using the adjusted pedestals from the RecoPulseFinder
       hist=_pedestalHists.at(channel);
       if(hist->Integral(1,hist->GetNbinsX())>=100) //need a minimum number of entries
       {
@@ -248,6 +249,8 @@ namespace mu2e
         if(!channelMap.onlineExists(channel)) _invalidChannels.insert(channel);
       }
     }
+
+    if(event.processHistoryID()!=_lastProcessHistoryID) CheckRecoPulses(event,crvRecoPulseCollection);  //reco pulses could come from several processes
 
     for(auto iter=crvRecoPulseCollection->begin(); iter!=crvRecoPulseCollection->end(); ++iter)
     {
@@ -317,6 +320,22 @@ namespace mu2e
 
     if(TwoPEpeak<x*_fitRangeStart2PE || TwoPEpeak>x*_fitRangeEnd2PE) return false;
     return true;
+  }
+
+  void CrvCalibration::CheckRecoPulses(const art::Event &event, const art::Handle<CrvRecoPulseCollection> &crvRecoPulseCollection)
+  {
+    _lastProcessHistoryID = event.processHistoryID();
+
+    const auto *provenance = crvRecoPulseCollection.provenance();
+    bool pedestalAdjustment = provenance->parameterSet().get<bool>("pedestalAdjustment",false);
+
+    if(!pedestalAdjustment)
+    {
+      mf::LogError("CrvCalibration")<<"Tried to find the value of the pedestalAdjustment option for "<<provenance->moduleLabel()
+                                    <<" (process name: "<<provenance->processName()<<") that produced the CrvRecoPulses.\n"
+                                    <<"Either the information was not found or the option was set to false.\n"
+                                    <<"It needs to be set to true for CrvRecoPulses that are used in this CrvCalibration module.\n";
+    }
   }
 
 } // end namespace mu2e

@@ -49,7 +49,7 @@ namespace mu2e
     {
       fhicl::Atom<std::string> crvCoincidenceClusterModuleLabel{Name("crvCoincidenceClusterModuleLabel"), Comment("CrvCoincidenceCluster Label")};
       fhicl::Atom<std::string> pdfFileName{Name("pdfFileName"), Comment("name of the pdf file name with the time difference plots")};
-      fhicl::Atom<double>      maxClusterTimeDifference{Name("maxClusterTimeDifference"), Comment("maximum time cluster difference between sector types")};
+      fhicl::Atom<double>      rangeAroundMedian{Name("rangeAroundMedian"), Comment("full range around median to be used to find the mean")};
       fhicl::Sequence<fhicl::Sequence<int,2u> >  sectorTypePairs{Name("sectorTypePairs"), Comment("sector type pairs that need their coincidence cluster times to match")};
     };
 
@@ -63,7 +63,7 @@ namespace mu2e
     private:
     std::string                         _crvCoincidenceClusterModuleLabel;
     std::string                         _pdfFileName;
-    double                              _maxClusterTimeDifference;
+    double                              _rangeAroundMedian;
     std::vector<std::pair<int,int>>     _sectorTypePairs;
     std::map<std::pair<int,int>,TH1F*>  _histTimeDiffs; //between sector types
 
@@ -82,7 +82,7 @@ namespace mu2e
                              300,-150,150);
         histTimeDiffs[histIndex] = _h;
       }
-      void FindMean(TVirtualPad *c, std::map<std::pair<int,int>,float> &measuredTimeDiffs, double range)
+      void FindMean(TVirtualPad *c, std::map<std::pair<int,int>,float> &measuredTimeDiffs, double rangeAroundMedian)
       {
         c->cd(_pad);
         _h->Draw();
@@ -98,7 +98,7 @@ namespace mu2e
         //which leads to a box-like structure instead of a gaussian peak
         double median=0, prob=0.5;
         _h->GetQuantiles(1,&median,&prob);  //to get the median
-        _h->GetXaxis()->SetRangeUser(median-range,median+range);  //restricts the range for which the mean gets calculated
+        _h->GetXaxis()->SetRangeUser(median-rangeAroundMedian/2.0,median+rangeAroundMedian/2.0);  //restricts the range for which the mean gets calculated
 
         std::pair<int,int> histIndex(_sectorType1,_sectorType2);
         measuredTimeDiffs[histIndex]=_h->GetMean();
@@ -119,7 +119,7 @@ namespace mu2e
     art::EDAnalyzer{conf},
     _crvCoincidenceClusterModuleLabel(conf().crvCoincidenceClusterModuleLabel()),
     _pdfFileName(conf().pdfFileName()),
-    _maxClusterTimeDifference(conf().maxClusterTimeDifference())
+    _rangeAroundMedian(conf().rangeAroundMedian())
   {
     const auto sectorTypePairsTmp = conf().sectorTypePairs();
     for(size_t i=0; i<sectorTypePairsTmp.size(); ++i)
@@ -168,7 +168,7 @@ namespace mu2e
 
       for(size_t j=0; j<_plotPages.at(i)._plots.size(); ++j)
       {
-        _plotPages.at(i)._plots.at(j).FindMean(pad, measuredTimeDiffs, _maxClusterTimeDifference);
+        _plotPages.at(i)._plots.at(j).FindMean(pad, measuredTimeDiffs, _rangeAroundMedian);
       }
 
       c->Print(_pdfFileName.c_str(),"pdf");

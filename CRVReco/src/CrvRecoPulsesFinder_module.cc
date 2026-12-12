@@ -106,7 +106,7 @@ namespace mu2e
     void beginJob() override;
     void beginRun(art::Run &run) override;
     void endJob() override;
-    void checkMCwaveform(const art::Event &event); //see comment at the function definition
+    void checkMCwaveform(const art::Event &event, const art::Handle<CrvDigiCollection> &crvDigiCollection); //see comment at the function definition
 
     private:
     boost::shared_ptr<mu2eCrv::MakeCrvRecoPulses> _makeCrvRecoPulses;
@@ -227,7 +227,7 @@ namespace mu2e
     event.getByLabel(_crvDigiModuleLabel,(_NZSdata?"NZS":""),crvDigiCollection);
 
     //check if the simulated waveform was produced without ringing
-    if(_removeRingingArtifacts && !event.isRealData() && event.processHistoryID()!=_lastProcessHistoryID) checkMCwaveform(event);
+    if(_removeRingingArtifacts && !event.isRealData() && event.processHistoryID()!=_lastProcessHistoryID) checkMCwaveform(event, crvDigiCollection);
 
     auto const& calib = _calib.get(event.id());
     auto const& sipmStatus = _sipmStatus.get(event.id());
@@ -281,8 +281,8 @@ namespace mu2e
 
       //for dark counts (for calibration): get a more precise pedestal using the 1st, 11th, 12th (indices 0, 10, 11) ADC sample.
       //the last ADC sample is typically in an undershoot which depends on the pulse height.
-      //a correction for this undershoot needs to be applies.
-      //this correction factor needs to be found independently and requires that the peak is at a certain index.
+      //a correction for this undershoot needs to be applied.
+      //this correction factor is found from an average single PE waveform and requires that the peak is at a certain index.
       //ignore pulse if peak is outside of index range or if the difference between 1st sample and adjusted 12th sample is too large.
       if(_pedestalAdjustment)
       {
@@ -396,35 +396,47 @@ namespace mu2e
 
   //older MC waveforms were produced without ringing
   //the ringing artifacts must not be subtracted for these waveforms, i.e. removeRingingArtifacts must be set to false
-  //this function will be called if removeRingingArtifacts was set to true and will throw, if it sees such a mismatch
-  void CrvRecoPulsesFinder::checkMCwaveform(const art::Event &event)
+  //this function will be called if removeRingingArtifacts was set to true
+  //if it sees an older or unknown waveform, it will print a warning and temporarily sets the option for the removal of the ringing artifacts to false
+  void CrvRecoPulsesFinder::checkMCwaveform(const art::Event &event, const art::Handle<CrvDigiCollection> &crvDigiCollection)
   {
     _lastProcessHistoryID = event.processHistoryID();
 
-    //find the most recent process which ran a CrvWaveformsGenerator, and its single PE waveform file
-    std::string processName, moduleLabel, waveformFileName;
-    for(auto iter=event.processHistory().rbegin(); iter!=event.processHistory().rend() && waveformFileName.empty(); ++iter)
+    std::string waveformFileName;
+
+    const auto *digiProvenance = crvDigiCollection.provenance();
+    if(digiProvenance)
     {
-      auto pset = event.getProcessParameterSet(iter->processName());
-      if(!pset) continue;
-      auto producers = pset->get_if_present<fhicl::ParameterSet>("physics.producers");
-      if(!producers) continue;
-      for(const auto &label : producers->get_pset_names())
+      //need to find the MC waveform generator that produced these digis
+      auto waveformsLabel = digiProvenance->parameterSet().get_if_present<std::string>("crvWaveformsModuleLabel");
+      if(waveformsLabel)
       {
-        auto moduleType = producers->get_if_present<std::string>(label+".module_type");
-        if(!moduleType || *moduleType!="CrvWaveformsGenerator") continue;
-        auto fileName = producers->get_if_present<std::string>(label+".singlePEWaveformFileName");
-        if(!fileName) continue;
-        processName = iter->processName();
-        moduleLabel = label;
-        waveformFileName = *fileName;
-        break;
+        //go through the entire history backwards from the newest to the oldest job
+        //and skip all jobs that were run after the digi job
+        //until it finds the waveform file name
+        bool foundDigiProcess=false;
+        for(auto iter=event.processHistory().rbegin(); iter!=event.processHistory().rend(); ++iter)
+        {
+          if(iter->processName()==digiProvenance->processName()) foundDigiProcess=true; //once the job that produced the digis is found, foundDigiProcess stays true
+                                                                                        //even if the loop has to continue to earlier jobs.
+                                                                                        //this covers the case, if the MCdigis were generated in a job before
+                                                                                        //the digis were produced.
+                                                                                        //so every job earlier than the digi job is considered as well
+                                                                                        //(and not just the digi job itself).
+          if(!foundDigiProcess) continue;                                               //skip job that are newer than the digi job
+          auto pset = event.getProcessParameterSet(iter->processName());
+          if(!pset) continue;
+          auto fileName = pset->get_if_present<std::string>("physics.producers."+*waveformsLabel+".singlePEWaveformFileName");
+          if(!fileName) continue;
+          waveformFileName = *fileName;
+          break;
+        }
       }
     }
 
     if(waveformFileName.empty())
     {
-      mf::LogWarning("CrvRecoPulseFinder")<<"No CrvWaveformGenerator found in the process history of the event.\n"
+      mf::LogWarning("CrvRecoPulseFinder")<<"No single PE waveform file found in the process history of the event.\n"
                                           <<"Therefore, there is no information, if the waveforms were produced with ringing.\n"
                                           <<"Setting removeRingingArtifacts to false\n";
       _makeCrvRecoPulses->UpdateRingingArtifactRemovalOption(false);
@@ -438,8 +450,6 @@ namespace mu2e
     if(std::regex_search(waveformFileName, match, std::regex("singlePEWaveform_v([0-9]+)\\.txt$"))) version=std::stoi(match[1]);
     else if(std::regex_search(waveformFileName, std::regex("singlePEWaveform\\.txt$"))) version=1;
 
-
-    std::string source = processName+":"+moduleLabel+" used "+waveformFileName;
     if(version<0)
     {
       mf::LogWarning("CrvRecoPulseFinder")<<"Unknown single PE waveform was used for this event.\n"
