@@ -225,6 +225,7 @@ namespace mu2e
 
     art::Handle<CrvDigiCollection> crvDigiCollection;
     event.getByLabel(_crvDigiModuleLabel,(_NZSdata?"NZS":""),crvDigiCollection);
+    if(!crvDigiCollection.isValid()) throw *crvDigiCollection.whyFailed();
 
     //check if the simulated waveform was produced without ringing
     if(_removeRingingArtifacts && !event.isRealData() && event.processHistoryID()!=_lastProcessHistoryID) checkMCwaveform(event, crvDigiCollection);

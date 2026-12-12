@@ -96,9 +96,7 @@ namespace mu2e
 
     using Parameters = art::EDAnalyzer::Table<Config>;
     explicit CrvTimeOffsets(const Parameters& conf);
-    ~CrvTimeOffsets() override;
     void analyze(const art::Event& e) override;
-    void beginJob() override;
     void endJob() override;
     void PreparePlots();
 
@@ -331,14 +329,6 @@ namespace mu2e
         _plotPages.back()._plots.emplace_back(1,moduleConfig.firstFEB()+0,moduleConfig.firstFEB()+2,0,0,_histTimeDiffs,false);
       }
     }
-  }
-
-  CrvTimeOffsets::~CrvTimeOffsets()
-  {
-  }
-
-  void CrvTimeOffsets::beginJob()
-  {
   }
 
   void CrvTimeOffsets::endJob()

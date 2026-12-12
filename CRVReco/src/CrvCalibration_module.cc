@@ -331,10 +331,10 @@ namespace mu2e
 
     if(!pedestalAdjustment)
     {
-      mf::LogError("CrvCalibration")<<"Tried to find the value of the pedestalAdjustment option for "<<provenance->moduleLabel()
-                                    <<" (process name: "<<provenance->processName()<<") that produced the CrvRecoPulses.\n"
-                                    <<"Either the information was not found or the option was set to false.\n"
-                                    <<"It needs to be set to true for CrvRecoPulses that are used in this CrvCalibration module.\n";
+      throw cet::exception("CRVCALIB")<<"Tried to find the value of the pedestalAdjustment option for "<<provenance->moduleLabel()
+                                      <<" (process name: "<<provenance->processName()<<") that produced the CrvRecoPulses.\n"
+                                      <<"Either the information was not found or the option was set to false.\n"
+                                      <<"It needs to be set to true for CrvRecoPulses that are used in this CrvCalibration module.\n";
     }
   }
 

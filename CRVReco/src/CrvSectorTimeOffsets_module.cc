@@ -55,16 +55,13 @@ namespace mu2e
 
     using Parameters = art::EDAnalyzer::Table<Config>;
     explicit CrvSectorTimeOffsets(const Parameters& conf);
-    ~CrvSectorTimeOffsets() override;
     void analyze(const art::Event& e) override;
-    void beginJob() override;
     void endJob() override;
 
     private:
     std::string                         _crvCoincidenceClusterModuleLabel;
     std::string                         _pdfFileName;
     double                              _rangeAroundMedian;
-    std::vector<std::pair<int,int>>     _sectorTypePairs;
     std::map<std::pair<int,int>,TH1F*>  _histTimeDiffs; //between sector types
 
     struct Plot
@@ -124,21 +121,14 @@ namespace mu2e
     const auto sectorTypePairsTmp = conf().sectorTypePairs();
     for(size_t i=0; i<sectorTypePairsTmp.size(); ++i)
     {
-      _sectorTypePairs.emplace_back(sectorTypePairsTmp.at(i).at(0),sectorTypePairsTmp.at(i).at(1));
+      int sectorType1 = sectorTypePairsTmp.at(i).at(0);
+      int sectorType2 = sectorTypePairsTmp.at(i).at(1);
 
       //prepare plots
-      std::string pageName(Form("sector types %i %i",_sectorTypePairs.back().first,_sectorTypePairs.back().second));
+      std::string pageName(Form("sector types %i %i",sectorType1,sectorType2));
       _plotPages.emplace_back(pageName);
-      _plotPages.back()._plots.emplace_back(1,_sectorTypePairs.back().first,_sectorTypePairs.back().second,_histTimeDiffs);
+      _plotPages.back()._plots.emplace_back(1,sectorType1,sectorType2,_histTimeDiffs);
     }
-  }
-
-  CrvSectorTimeOffsets::~CrvSectorTimeOffsets()
-  {
-  }
-
-  void CrvSectorTimeOffsets::beginJob()
-  {
   }
 
   void CrvSectorTimeOffsets::endJob()
@@ -203,11 +193,6 @@ namespace mu2e
       {
         if(coincidences->at(j1).GetCrvSectorType()!=sectorType1) continue;
         if(coincidences->at(j2).GetCrvSectorType()!=sectorType2) continue;
-
-//can't check this, because some modules have readouts only one side.
-//TODO: check the geometry to check it at least for modules with two readouts
-//        if(!coincidences->at(j1).HitPosAndTimeCalculated()) continue;
-//        if(!coincidences->at(j2).HitPosAndTimeCalculated()) continue;
 
         float t1 = coincidences->at(j1).GetAvgHitTime();
         float t2 = coincidences->at(j2).GetAvgHitTime();
