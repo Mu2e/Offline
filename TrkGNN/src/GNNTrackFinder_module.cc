@@ -16,6 +16,14 @@
 // hit-cluster score over its hits (edges with score >= MinCaloEdgeScore; sum >= MinCaloScoreSum): it is stored in
 // the TimeCluster (so HelixSeed::caloCluster() and KinKal see it) and enters the t0 as in RobustHelixFinder::updateT0.
 //
+// Track hypotheses (Hypotheses, optional): one HelixSeedCollection per entry (instance name = Instance), e.g. De, Ue,
+// Dmu, Umu for the KinKal fits KKDe, KKUe, KKDmu, KKUmu. The seeds are the same candidates and helices; only the
+// seed t0 differs: time of flight with |pitch| signed by the hypothesis direction and the hypothesis beta.
+// (RobustHelix::pitch() carries the helicity sign, not the direction, so the legacy t0 treats helicity -1 seeds,
+// e.g. downstream e+, as upstream.) Without Hypotheses: one unnamed collection, legacy t0 (as before).
+// KeepClasses: hits are kept when the summed probability of these node classes is >= MinHitProb (default {0}:
+// e+- with p >= 20 MeV/c; add 3 for muons and other track-like particles).
+//
 #include "art/Framework/Core/EDProducer.h"
 #include "art/Framework/Principal/Event.h"
 #include "art/Framework/Principal/Handle.h"
@@ -24,6 +32,7 @@
 #include "art_root_io/TFileService.h"
 #include "canvas/Persistency/Common/Ptr.h"
 #include "fhiclcpp/types/Atom.h"
+#include "fhiclcpp/types/OptionalSequence.h"
 #include "fhiclcpp/types/Sequence.h"
 #include "fhiclcpp/types/Table.h"
 #include "messagefacility/MessageLogger/MessageLogger.h"
@@ -91,6 +100,14 @@ namespace mu2e {
       fhicl::Atom<float> minHCScore{Name("MinCaloEdgeScore"), Comment("hit-cluster edges counted for the candidate's cluster"), 0.5};
       fhicl::Atom<float> minHCSum{Name("MinCaloScoreSum"), Comment("min summed hit-cluster score to attach a cluster"), 3.0};
       fhicl::Atom<bool> useCaloT0{Name("UseCaloT0"), Comment("include the attached cluster's time in the seed t0"), true};
+      fhicl::Sequence<unsigned> keepClasses{Name("KeepClasses"), Comment("node classes whose summed probability is compared to MinHitProb"), std::vector<unsigned>{0}};
+      struct Hypothesis {
+        fhicl::Atom<std::string> instance{fhicl::Name("Instance"), fhicl::Comment("HelixSeedCollection instance name")};
+        fhicl::Atom<std::string> direction{fhicl::Name("Direction"), fhicl::Comment("downstream or upstream")};
+        fhicl::Atom<double> beta{fhicl::Name("Beta"), fhicl::Comment("particle beta for the time of flight")};
+        fhicl::Atom<bool> allHelicities{fhicl::Name("AllHelicities"), fhicl::Comment("seed every good helicity, not only the best (the fit charge follows helicity x direction)"), false};
+      };
+      fhicl::OptionalSequence<fhicl::Table<Hypothesis>> hypotheses{Name("Hypotheses"), Comment("one seed collection per hypothesis (absent: one unnamed collection, legacy t0)")};
     };
     using Parameters = art::EDProducer::Table<Config>;
     explicit GNNTrackFinder(const Parameters& conf);
@@ -100,7 +117,8 @@ namespace mu2e {
 
   private:
     bool fillHits(ComboHitCollection const& chcol, std::vector<uint16_t> const& idx, RobustHelixFinderData& hd);
-    void updateT0(RobustHelixFinderData& hd, CaloCluster const* cc);
+    // pitch: signed pitch used for the time of flight (legacy: helix().pitch(); hypotheses: see the header)
+    void updateT0(RobustHelixFinderData& hd, CaloCluster const* cc, float pitch);
     void fillGoodHits(RobustHelixFinderData& hd);
     float phizResidual(RobustHelixFinderData const& hd) const;
     bool unwrapFZ(RobustHelixFinderData& hd) const;
@@ -114,6 +132,10 @@ namespace mu2e {
     GNNCaloConfig _ccfg;
     float _minHCScore, _minHCSum;
     bool _useCaloT0;
+    std::vector<unsigned> _keepClasses;
+    struct Hyp { std::string instance; float dir; float beta; bool allHel; };
+    std::vector<Hyp> _hyps;
+    double _calcBeta;  // StrawHitBeta of T0Calculator (the hypothesis beta is applied relative to it)
     const Calorimeter* _calo = nullptr;
     float _minNodeProb, _minEdgeScore;
     unsigned _minHits, _minStrawHits;
@@ -139,7 +161,7 @@ namespace mu2e {
     int _event = 0, _nhits = 0, _nedges = 0, _ncand = 0, _ncircle = 0, _nseed = 0;
     float _tgraph = 0, _tinfer = 0, _tfit = 0;
     // reused buffers
-    std::vector<float> _x, _escore, _nprob, _xc, _hcscore, _clscore;
+    std::vector<float> _x, _escore, _nprob, _pkeep, _xc, _hcscore, _clscore;
     std::vector<int64_t> _eidx, _hcidx;
   };
 
@@ -147,6 +169,7 @@ namespace mu2e {
     art::EDProducer{conf},
     _chTag(conf().chTag()), _ccTag(conf().ccTag()),
     _minHCScore(conf().minHCScore()), _minHCSum(conf().minHCSum()), _useCaloT0(conf().useCaloT0()),
+    _keepClasses(conf().keepClasses()), _calcBeta(conf().t0Calc().beta()),
     _minNodeProb(conf().minNodeProb()), _minEdgeScore(conf().minEdgeScore()),
     _minHits(conf().minHits()), _minStrawHits(conf().minStrawHits()),
     _helicities(conf().helicities()), _unwrap(conf().unwrapFZ()), _dzSeg(conf().dzSegment()), _minSegSpan(conf().minSegSpan()),
@@ -164,8 +187,19 @@ namespace mu2e {
     _ccfg.maxDPhi = cw.maxDPhi(); _ccfg.maxDxy = cw.maxDxy(); _ccfg.minE = cw.minE();
     if (_gnn->hasCalo()) consumes<CaloClusterCollection>(_ccTag);
     consumes<ComboHitCollection>(_chTag);
+    if (_keepClasses.empty()) throw cet::exception("GNNTrackFinder") << "KeepClasses is empty";
+    std::vector<Config::Hypothesis> hyps;
+    conf().hypotheses(hyps);
+    for (auto const& h : hyps) {
+      const auto d = h.direction();
+      if (d != "downstream" && d != "upstream")
+        throw cet::exception("GNNTrackFinder") << "Hypotheses: Direction must be downstream or upstream, not " << d;
+      if (h.beta() <= 0 || h.beta() > 1) throw cet::exception("GNNTrackFinder") << "Hypotheses: Beta out of range";
+      _hyps.push_back({h.instance(), d == "downstream" ? 1.f : -1.f, float(h.beta()), h.allHelicities()});
+    }
     produces<TimeClusterCollection>();
-    produces<HelixSeedCollection>();
+    if (_hyps.empty()) produces<HelixSeedCollection>();
+    for (auto const& h : _hyps) produces<HelixSeedCollection>(h.instance);
   }
 
   void GNNTrackFinder::beginJob() {
@@ -199,7 +233,9 @@ namespace mu2e {
     auto chH = event.getValidHandle<ComboHitCollection>(_chTag);
     auto const& chcol = *chH;
     auto tcs = std::make_unique<TimeClusterCollection>();
-    auto seeds = std::make_unique<HelixSeedCollection>();
+    // one output per hypothesis, or one unnamed (legacy)
+    std::vector<std::unique_ptr<HelixSeedCollection>> hseeds(std::max<size_t>(1, _hyps.size()));
+    for (auto& s : hseeds) s = std::make_unique<HelixSeedCollection>();
     auto tcpid = event.getProductID<TimeClusterCollection>();
     auto tcgetter = event.productGetter(tcpid);
 
@@ -230,7 +266,14 @@ namespace mu2e {
       for (int e = 0; e < _nhc; ++e)
         if (_hcscore[e] >= _minHCScore) hitcl[_hcidx[e]].emplace_back(_hcidx[_nhc + e], _hcscore[e]);
     }
-    auto groups = gnnGroupHits(chcol.size(), _eidx, _escore, _nprob, nclass, _minNodeProb, _minEdgeScore, _minHits);
+    // hit filter: summed probability of the KeepClasses (passed to the grouping as a single class)
+    const size_t nh = chcol.size();
+    _pkeep.assign(nh, 0.f);
+    for (auto c : _keepClasses) {
+      if (c >= nclass) throw cet::exception("GNNTrackFinder") << "KeepClasses: class " << c << " but the model has " << nclass;
+      for (size_t i = 0; i < nh; ++i) _pkeep[i] += _nprob[i * nclass + c];
+    }
+    auto groups = gnnGroupHits(nh, _eidx, _escore, _pkeep, nclass > 0 ? 1 : 0, _minNodeProb, _minEdgeScore, _minHits);
 
     // 2. per candidate: TimeCluster, helix fit, HelixSeed
     _ncircle = 0;
@@ -286,6 +329,7 @@ namespace mu2e {
       if (!base._hseed._status.hasAnyProperty(TrkFitFlag::circleOK)) { fillCand(1, 0, base._hseed._helix.radius(), {}, 0); continue; }
       ++_ncircle;
       std::unique_ptr<RobustHelixFinderData> best;
+      std::vector<std::unique_ptr<RobustHelixFinderData>> others;  // good fits of the other helicities
       float bestres = 1e9;
       std::vector<int> hok;
       for (int h : _helicities) {
@@ -306,23 +350,48 @@ namespace mu2e {
         if (!hok.back()) continue;
         hd->_hseed._status.merge(TrkFitFlag::helixOK);
         const float r = stretchScore(*hd);
-        if (r < bestres) { bestres = r; best = std::move(hd); }
+        if (r < bestres) {
+          bestres = r;
+          if (best) others.push_back(std::move(best));
+          best = std::move(hd);
+        } else {
+          others.push_back(std::move(hd));
+        }
       }
       fillCand(1, 1, base._hseed._helix.radius(), hok, best != nullptr);
       if (!best) continue;
-      updateT0(*best, _useCaloT0 ? cc : nullptr);
-      fillGoodHits(*best);
-      seeds->push_back(best->_hseed);
+      CaloCluster const* tcc = _useCaloT0 ? cc : nullptr;
+      if (_hyps.empty()) {
+        updateT0(*best, tcc, best->_hseed.helix().pitch());
+        fillGoodHits(*best);
+        hseeds[0]->push_back(best->_hseed);
+      } else {
+        // same helix and hits; the t0 per hypothesis (fillGoodHits does not depend on t0).
+        // AllHelicities hypotheses also get the other good helicities: KinKal sets the fit charge from
+        // helicity x direction, so with only the best helicity an upstream e- (or a downstream e+) is never fit.
+        fillGoodHits(*best);
+        for (auto& o : others) fillGoodHits(*o);
+        for (size_t k = 0; k < _hyps.size(); ++k) {
+          auto seed = [&](RobustHelixFinderData& hd) {
+            // time of flight z / (pitch * beta_calc * c) with pitch -> dir * |pitch| * beta_hyp / beta_calc
+            updateT0(hd, tcc, _hyps[k].dir * std::fabs(hd._hseed.helix().pitch()) * _hyps[k].beta / _calcBeta);
+            hseeds[k]->push_back(hd._hseed);
+          };
+          seed(*best);
+          if (_hyps[k].allHel) for (auto& o : others) seed(*o);
+        }
+      }
     }
     auto t3 = clock::now();
     if (_tree) {
       _event = event.event(); _nhits = chcol.size(); _nedges = _escore.size();
-      _ncand = groups.size(); _nseed = seeds->size();
+      _ncand = groups.size(); _nseed = hseeds[0]->size();
       _tgraph = ms(t0, t1); _tinfer = ms(t1, t2); _tfit = ms(t2, t3);
       _tree->Fill();
     }
     event.put(std::move(tcs));
-    event.put(std::move(seeds));
+    if (_hyps.empty()) event.put(std::move(hseeds[0]));
+    for (size_t k = 0; k < _hyps.size(); ++k) event.put(std::move(hseeds[k]), _hyps[k].instance);
   }
 
   // as RobustHelixFinder::fillFaceOrderedHits, from a list of hit indices instead of a TimeCluster;
@@ -362,8 +431,7 @@ namespace mu2e {
 
   // as RobustHelixFinder::updateT0. The cluster is passed in: hseed.caloCluster() would dereference the
   // TimeCluster Ptr, whose collection is not in the event yet.
-  void GNNTrackFinder::updateT0(RobustHelixFinderData& hd, CaloCluster const* cc) {
-    const float pitch = hd._hseed.helix().pitch();
+  void GNNTrackFinder::updateT0(RobustHelixFinderData& hd, CaloCluster const* cc, float pitch) {
     double sw = 0, swt = 0, swt2 = 0;
     unsigned n = 0;
     if (cc) {
