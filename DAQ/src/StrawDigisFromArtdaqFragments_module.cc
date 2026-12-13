@@ -220,7 +220,6 @@ void mu2e::StrawDigisFromArtdaqFragments::print_(int Level, const std::string& M
 
   if (Level == e_DEBUG) {
                                         // debug
-    //    MF_LOG_TRACE(mf_stream_) << s << ss.back() << ":" << location.line() << " : " << Message;
     MF_LOG_VERBATIM(mf_stream_) << s << ss.back() << ":" << location.line() << " : " << Message;
   }
   else if (Level == e_INFO) {
@@ -538,6 +537,7 @@ void mu2e::StrawDigisFromArtdaqFragments::produce(art::Event& event) {
 
               straw_digis->emplace_back(sid, tdc, tot, pmp);
               if (pmp != ((event_->event()+1) % 1024)) {
+                // 10 bits of PMP are used by Richie to count incoming EWMs
                 print_(e_ERROR,std::format("dtc_id:{:2} link_id:{} mnid:MN{:03} digi PMP:{} (event+1)%1024:{}",
                                            dtc_id,link_id,mnid,pmp,(event_->event()+1)%1024));
               }
