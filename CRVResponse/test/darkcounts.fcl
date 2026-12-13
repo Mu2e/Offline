@@ -70,7 +70,7 @@ physics.producers.CrvRecoPulses.pedestalUndershootThreshold    :  10000.0 //forc
 physics.producers.CrvRecoPulses.minADCdifference               :  7.0     //minimum ADC difference above pedestal to be considered for reconstruction
 physics.producers.CrvRecoPulses.defaultBeta                    : 10.0
 physics.producers.CrvRecoPulses.ignoreChannels                 :  false
-#physics.producers.CrvRecoPulses.pedestalAdjustmentFactorSample11 : 0.015  #use 0.015 instead of the default 0.012
+#physics.producers.CrvRecoPulses.pedestalAdjustmentUndershoot   : [0.015]  #use 0.015 instead of the default 0.012
                                                                            #to have the pedestal come out exactly at 100.0 instead of 0.04 too low
 physics.analyzers.CrvCalibration.histMinPedestal               :    0.0
 physics.analyzers.CrvCalibration.histMaxPedestal               :  200.0

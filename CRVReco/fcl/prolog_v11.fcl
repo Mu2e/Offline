@@ -4,14 +4,14 @@ BEGIN_PROLOG
     #and by the reco pulse finder (requires pedestalAdjustment: true) when used for dark-count calibration
     CrvPedestalAdjustmentTable:
     {
-      #only dark counts with their peaks at sample index 3 are considered
-      pedestalAdjustmentFirstPeakPos   : 3
-      pedestalAdjustmentLastPeakPos    : 3
-      usePedestalAdjustmentSample10    : false
-      usePedestalAdjustmentSample11    : true
-      pedestalAdjustmentFactorSample10 : 0.008  #found from calibration run 124767 - reproduced in singlePEwaveform_v4
-      pedestalAdjustmentFactorSample11 : 0.012  #found from calibration run 124767 - reproduced in singlePEwaveform_v4
-      pedestalAdjustmentMaxFluctuation : 5
+      #only dark counts with their peaks at sample indices 2 and 3 are considered
+      #undershoot values are from calibration run 124767 - reproduced in singlePEwaveform_v4
+      pedestalAdjustmentFirstPeakPos     : 2
+      pedestalAdjustmentLastPeakPos      : 3
+      pedestalAdjustmentSamplesAfterPeak : [8]      #alternative: [7,8]
+      pedestalAdjustmentUndershoot       : [0.012]  #alternative: [0.008,0.012]
+      pedestalAdjustmentMaxFluctuation   : 5
+      pedestalAdjustmentMaxTailRatio     : 0.35
     }
 
     CrvPedestalFinder:
