@@ -220,7 +220,8 @@ void mu2e::StrawDigisFromArtdaqFragments::print_(int Level, const std::string& M
 
   if (Level == e_DEBUG) {
                                         // debug
-    MF_LOG_TRACE(mf_stream_) << s << ss.back() << ":" << location.line() << " : " << Message;
+    //    MF_LOG_TRACE(mf_stream_) << s << ss.back() << ":" << location.line() << " : " << Message;
+    MF_LOG_VERBATIM(mf_stream_) << s << ss.back() << ":" << location.line() << " : " << Message;
   }
   else if (Level == e_INFO) {
                                         // info
@@ -479,7 +480,8 @@ void mu2e::StrawDigisFromArtdaqFragments::produce(art::Event& event) {
 //-----------------------------------------------------------------------------
 // bad mnid. Likely, corrupted data block. For now, skip the hit data and proceed with the next hit
 //-----------------------------------------------------------------------------
-                    if (debugBit_[51] == 0) print_(e_ERROR,std::format("TrkPanelMap mapping for mnid:{} is missing, skip hit data",mnid));
+                    if (debugBit_[51] == 0) print_(e_ERROR,std::format("dtc_id:{} link_id:{} : TrkPanelMap mapping for mnid:{} is missing, skip hit data",
+                                                                       dtc_id,link_id,mnid));
                     continue;
                   }
                   print_(e_WARNING,std::format("TrkPanelMap mapping for mnid:{} is missing, using offline fallback",mnid));
@@ -494,7 +496,7 @@ void mu2e::StrawDigisFromArtdaqFragments::produce(art::Event& event) {
 //-----------------------------------------------------------------------------
               if (addressing_ == Addressing::byLink && tpm != nullptr && tpm->mnid() != mnid) {
                 print_(e_ERROR,std::format("mnid:{:3d} tpm->mnid():{:3d} hit chid:{:04x} inconsistent with the dtc_id:{:2d} and link_id:{}",
-                                           mnid,tpm->mnid(),hit_data->StrawIndex, dtc_id, link_id));
+                                           mnid,tpm->mnid(),hit_data->StrawIndex,dtc_id,link_id));
 //-----------------------------------------------------------------------------
 // in case of a single channel ID error no need to skip the rest of the ROC data -
 // force geographical address and mark the produced digi
@@ -504,8 +506,8 @@ void mu2e::StrawDigisFromArtdaqFragments::produce(art::Event& event) {
 
               if (hit_data->NumADCPackets != nADCPackets_) {
                 int np = hit_data->NumADCPackets;
-                print_(e_ERROR,std::format("wrong NADCpackets:{} , expected:{}, GO TO THE NEXT ROC",
-                                   np,nADCPackets_));
+                print_(e_ERROR,std::format("dtc_id:{:2d} link_id:{} mnid:{:3d} : wrong NADCpackets:{} , expected:{}, GO TO THE NEXT ROC",
+                                           dtc_id, link_id, mnid, np,nADCPackets_));
                 break;
               }
 //-----------------------------------------------------------------------------
@@ -535,6 +537,10 @@ void mu2e::StrawDigisFromArtdaqFragments::produce(art::Event& event) {
               }
 
               straw_digis->emplace_back(sid, tdc, tot, pmp);
+              if (pmp != ((event_->event()+1) % 1024)) {
+                print_(e_ERROR,std::format("dtc_id:{:2} link_id:{} mnid:MN{:03} digi PMP:{} (event+1)%1024:{}",
+                                           dtc_id,link_id,mnid,pmp,(event_->event()+1)%1024));
+              }
 //-----------------------------------------------------------------------------
 // an if could be more disruptive
 //-----------------------------------------------------------------------------
