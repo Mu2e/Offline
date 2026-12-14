@@ -14,6 +14,35 @@
 
 using namespace mu2e;
 
+namespace {
+
+// RAII switch that takes the DbReader off the query engine's web cache for the
+// duration of a call and restores caching afterwards, including when a query
+// throws.
+//
+// Every table listRuns reads -- online.run, online.config,
+// online.run_transition, online.subrun -- is still being written while a run is
+// in progress.  For non-val tables DbReader::queryCore keys the cache purely on
+// the request URL, with none of the lifetime parameter it adds for val tables,
+// so a response fetched mid-run is served unchanged for the life of the entry.
+// Run 126310 was read in the ~9 minute gap between its start transition and its
+// config rows landing; every later read returned zero configs, which dpoms
+// recorded as a permanent conditions failure.
+class NoWebCache {
+ public:
+  explicit NoWebCache(DbReader& reader) : _reader(reader) {
+    _reader.setUseCache(false);
+  }
+  ~NoWebCache() { _reader.setUseCache(true); }
+  NoWebCache(NoWebCache const&) = delete;
+  NoWebCache& operator=(NoWebCache const&) = delete;
+
+ private:
+  DbReader& _reader;
+};
+
+}  // namespace
+
 //**************************************************
 
 RunTool::RunTool() {
@@ -112,14 +141,15 @@ RunInfo::RunVec RunTool::listRuns(const RunSelect& runsel, bool configs,
   std::string tcsv, select, table, order;
   StringVec where;
 
+  // Bypass the web cache for every query below, not just the run list, so we
+  // always get the latest runs and the latest content for each one.
+  NoWebCache nocache(_reader);
+
   // fetch the list of all runs from the run table
   select = "run_number,comment,create_time,run_type_id";
   table = "online.run";
   order = "-run_number";
-  // Bypass the web cache for this query so we always get the latest runs
-  _reader.setUseCache(false);
   int rc = _reader.query(tcsv, select, table, where, order);
-  _reader.setUseCache(true);
   if (rc != 0 || tcsv.empty()) {
     throw cet::exception("RUNTOOL_BAD_RUN_QUERY")
         << " RunTool::listRuns failed to retrieve runs \n";
