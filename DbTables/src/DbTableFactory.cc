@@ -18,6 +18,7 @@
 #include "Offline/DbTables/inc/CalCosmicTimeCalib.hh"
 #include "Offline/DbTables/inc/CalCombinedEnergyCalib.hh"
 #include "Offline/DbTables/inc/CalEnergyCalibInfo.hh"
+#include "Offline/DbTables/inc/CalLaserBundles.hh"
 #include "Offline/DbTables/inc/CalLaserEnergyCalib.hh"
 #include "Offline/DbTables/inc/CalLaserTimeCalib.hh"
 #include "Offline/DbTables/inc/CalLaserRuns.hh"
@@ -117,6 +118,8 @@ mu2e::DbTable::ptr_t mu2e::DbTableFactory::newTable(std::string const& name) {
     return std::shared_ptr<mu2e::DbTable>(new mu2e::CalCosmicEnergyCalibInfo());
   } else if (name=="CalCosmicTimeCalib") {
     return std::shared_ptr<mu2e::DbTable>(new mu2e::CalCosmicTimeCalib());
+  } else if (name=="CalLaserBundles") {
+    return std::shared_ptr<mu2e::DbTable>(new mu2e::CalLaserBundles());
   } else if (name=="CalLaserEnergyCalib") {
     return std::shared_ptr<mu2e::DbTable>(new mu2e::CalLaserEnergyCalib());
   } else if (name=="CalLaserTimeCalib") {
