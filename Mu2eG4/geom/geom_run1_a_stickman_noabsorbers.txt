@@ -1,0 +1,23 @@
+// Run 1A geometry (geom_run1_a_stickman.txt) without the proton absorbers. Design study, not installed
+// hardware.
+//
+// - The inner proton absorber (IPA) is not built, nor its support wires and end rings.
+// - The outer proton absorber (OPA) is filled with DS vacuum instead of removed. The virtual detectors
+//   ST_In, ST_Out and STMUpstream take their radius from the OPA (constructVirtualDetectors.cc); without
+//   it they take the DS2 bore radius and overlap Coupler_DS2_1.
+// - No OPA support rings, and so no cross supports and no stopping-target support slats, which are
+//   built inside those rings.
+//
+// Offline still computes the unbuilt IPA, placed from the downstream end of the stopping target. A design
+// that moves the target should also set protonabsorber.zStartInMu2e, which pins the IPA at an absolute z.
+
+#include "Offline/Mu2eG4/geom/geom_run1_a_stickman.txt"
+
+bool   protonabsorber.ipa.build              = false;
+string protonabsorber.outerPAMaterialName    = "DSVacuum";
+int    protonabsorber.oPASupportNSupportRing = 0;
+
+// This tells emacs to view this file in c++ mode.
+// Local Variables:
+// mode:c++
+// End:
