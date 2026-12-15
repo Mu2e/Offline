@@ -12,6 +12,7 @@
 #include "Offline/CRVConfig/inc/CRVPhotonYieldConfig.hh"
 #include "Offline/CRVConfig/inc/CRVStatusConfig.hh"
 #include "Offline/CaloConfig/inc/CalDAQMapConfig.hh"
+#include "Offline/CaloConfig/inc/CalLaserMapConfig.hh"
 #include "Offline/DAQConfig/inc/EventTimingConfig.hh"
 #include "Offline/Mu2eInterfaces/inc/ProditionsCache.hh"
 #include "Offline/Mu2eInterfaces/inc/ProditionsEntity.hh"
@@ -95,6 +96,8 @@ class ProditionsService {
         Name("simbookkeeper"), Comment("simulation bookkeeping")};
     fhicl::Table<CalDAQMapConfig> calDAQConditions{
         Name("calDAQConditions"), Comment("DAQ channel maps for calorimeter")};
+    fhicl::Table<CalLaserMapConfig> calLaserConditions{
+        Name("calLaserConditions"), Comment("Laser bundle maps for calorimeter")};
     fhicl::Table<CalCalibConfig> calCalib{
         Name("calCalib"),Comment("calorimeter energy calib") };
     fhicl::Table<CalSimParamsConfig> calSimParams{
