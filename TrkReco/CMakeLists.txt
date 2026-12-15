@@ -48,6 +48,11 @@ cet_build_plugin(SimpleKalSeedSelector art::tool
       Offline::Mu2eKinKal
 )
 
+cet_build_plugin(ConversionKalSeedSelector art::tool
+    REG_SOURCE src/ConversionKalSeedSelector_tool.cc
+    LIBRARIES REG Offline::RecoDataProducts Offline::TrkReco
+)
+
 cet_build_plugin(TrackMatching art::module
     REG_SOURCE src/TrackMatching_module.cc
     LIBRARIES REG

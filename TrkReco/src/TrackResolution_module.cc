@@ -6,7 +6,9 @@
 
 // framework
 #include "fhiclcpp/types/Atom.h"
-#include "fhiclcpp/types/OptionalTable.h"
+#include "fhiclcpp/types/OptionalDelegatedParameter.h"
+#include "art/Utilities/make_tool.h"
+#include "Offline/TrkReco/inc/KalSeedSelector.hh"
 #include "fhiclcpp/types/Sequence.h"
 #include "cetlib_except/exception.h"
 #include "art/Framework/Principal/Event.h"
@@ -36,29 +38,14 @@ namespace mu2e
   class TrackResolution : public art::EDProducer
   {
   public:
-    struct ConversionConfig {
-      using Name = fhicl::Name;
-      using Comment = fhicl::Comment;
-      fhicl::Sequence<art::InputTag> tracks{Name("TrackCollections"),
-                                            Comment("TrackMatching inputs in tie-breaking order")};
-      fhicl::Atom<int> pdgId{Name("pdgId"), Comment("Fitted particle hypothesis")};
-      fhicl::Atom<unsigned> minActiveHits{Name("minActiveHits")};
-      fhicl::Atom<double> minActiveFraction{Name("minActiveFraction")};
-      fhicl::Atom<double> minFitConsistency{Name("minFitConsistency")};
-      fhicl::Atom<double> minMomentum{Name("minMomentum"),
-                                      Comment("Tracker-front momentum, MeV/c")};
-      fhicl::Atom<double> maxMomentumError{Name("maxMomentumError"), Comment("MeV/c")};
-      fhicl::Atom<double> maxTimeError{Name("maxTimeError"),
-                                       Comment("LoopHelix t0 error at tracker front, ns")};
-    };
-
     struct Config {
       using Name=fhicl::Name;
       using Comment=fhicl::Comment;
 
       fhicl::Atom<art::InputTag> seedTag{Name("TrackClusterCollection"), Comment("Input clustering of tracks")};
-      fhicl::OptionalTable<ConversionConfig> conversion{Name("ConversionSelection"),
-        Comment("Select the passing fit with the most active straw hits for one particle hypothesis")};
+      fhicl::OptionalDelegatedParameter selector{Name("Selector"), Comment("Optional fit selection and ranking tool")};
+      fhicl::Sequence<art::InputTag> trackOrder{Name("TrackCollections"),
+          Comment("TrackMatching inputs in tie-breaking order for Selector"), std::vector<art::InputTag>{}};
       fhicl::Atom<bool> useCaloHit{Name("prioritizeCaloHit"), Comment("Prioritize tracks that include a calorimeter hit"), false};
       fhicl::Atom<bool> makeHists{Name("makeHistograms"), Comment("Make debug histograms"), false};
       fhicl::Atom<int> debug{Name("debugLevel"), Comment("Debug printout level"), 0};
@@ -71,13 +58,7 @@ namespace mu2e
     void produce(art::Event& event) override;
     int resolve(const KalSeedPtr& k_1, const KalSeedPtr& k_2);
 
-    struct ConversionCuts {
-      int pdgId;
-      unsigned minActiveHits;
-      double minActiveFraction, minFitConsistency, minMomentum, maxMomentumError, maxTimeError;
-      bool passes(KalSeed const& track, unsigned active) const;
-    };
-    std::optional<ConversionCuts> _conversion;
+    std::unique_ptr<KalSeedSelector> _selector;
     std::vector<art::ProductToken<KalSeedCollection>> _tracks;
     art::InputTag _seedTag;
     bool _useCaloHit;
@@ -100,14 +81,13 @@ namespace mu2e
     _makeHists(conf().makeHists()),
     _debug(conf().debug())
   {
-    if (auto conversion = conf().conversion()) {
-      if (_useCaloHit)
-        throw cet::exception("BADCONFIG") << "ConversionSelection and prioritizeCaloHit specify different ranking rules";
-      const auto& cuts = *conversion;
-      _conversion = ConversionCuts{cuts.pdgId(), cuts.minActiveHits(), cuts.minActiveFraction(),
-                                   cuts.minFitConsistency(), cuts.minMomentum(), cuts.maxMomentumError(),
-                                   cuts.maxTimeError()};
-      for (auto const& tag : cuts.tracks()) _tracks.push_back(consumes<KalSeedCollection>(tag));
+    if (auto pset = conf().selector.get_if_present<fhicl::ParameterSet>()) {
+      if (_useCaloHit || conf().trackOrder().empty())
+        throw cet::exception("BADCONFIG") << "Selector requires TrackCollections and controls ranking";
+      _selector = art::make_tool<KalSeedSelector>(*pset);
+      for (auto const& tag : conf().trackOrder()) _tracks.push_back(consumes<KalSeedCollection>(tag));
+    } else if (!conf().trackOrder().empty()) {
+      throw cet::exception("BADCONFIG") << "TrackCollections requires Selector";
     }
     produces<KalSeedPtrCollection>();
     if(_makeHists) {
@@ -118,22 +98,6 @@ namespace mu2e
   }
 
   //--------------------------------------------------------------------------------------------------------
-  bool TrackResolution::ConversionCuts::passes(KalSeed const& track, unsigned active) const {
-    if (!track.loopHelixFit() || track.particle() != pdgId || active < minActiveHits ||
-        !(active > minActiveFraction * track.hits().size() &&
-          track.fitConsistency() > minFitConsistency))
-      return false;
-
-    // Use the first forward crossing, as in the conversion quality selection.
-    for (auto const& crossing : track.intersections()) {
-      if (crossing.surfaceId().id() != SurfaceIdDetail::TT_Front || crossing.momentum3().Z() <= 0)
-        continue;
-      return crossing.mom() > minMomentum && crossing.momerr() < maxMomentumError &&
-             std::sqrt(crossing.loopHelix().paramVar(KinKal::LoopHelix::t0_)) < maxTimeError;
-    }
-    return false;
-  }
-
   // Decide which track is better
   int TrackResolution::resolve(const KalSeedPtr& k_1, const KalSeedPtr& k_2) {
     if(!k_1 && !k_2) return kNeither;
@@ -178,22 +142,14 @@ namespace mu2e
       if(_debug > 1) printf("  Checking cluster of %zu tracks\n", cluster.size());
 
       KalSeedPtr best;
-      unsigned bestActive = 0;
       for (size_t i = 0; i < cluster.size(); ++i) {
         auto const& candidate = cluster[i];
         if (_makeHists) _hists.fitcon->Fill(candidate->fitConsistency());
-        if (_conversion) {
-          // Count resolved and null-ambiguity hits, as in the Offline quality selection.
-          const auto& hits = candidate->hits();
-          unsigned active = std::count_if(hits.begin(), hits.end(), [](auto const& hit) {
-            return hit.strawHitState() > WireHitState::inactive;
-          });
-          if (!_conversion->passes(*candidate, active)) continue;
-          if (best.isNull() || active > bestActive ||
-              (active == bestActive && position(candidate) < position(best))) {
+        if (_selector) {
+          if (!_selector->select(*candidate)) continue;
+          if (!best || _selector->isBetter(*best, *candidate) ||
+              (position(candidate) < position(best) && !_selector->isBetter(*candidate, *best)))
             best = candidate;
-            bestActive = active;
-          }
         } else if (i == 0) {
           best = candidate;
         } else {
@@ -202,7 +158,7 @@ namespace mu2e
           if (result == kSecond) best = candidate;
         }
       }
-      if (_conversion && best.isNull()) continue;
+      if (_selector && best.isNull()) continue;
       trkcol->push_back(best);
 
       // Debug info for resolved track
