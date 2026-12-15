@@ -1,8 +1,6 @@
-#ifndef TrkPatRec_JointHelixProducer_hh
-#define TrkPatRec_JointHelixProducer_hh
+#ifndef TrkPatRec_JointHelixFinder_hh
+#define TrkPatRec_JointHelixFinder_hh
 
-// Both historical module names use this producer. The mixed finder also registers
-// a time-cluster collection for tracks that relinquish a shared calorimeter hit.
 #include "art/Framework/Core/EDProducer.h"
 #include "art/Framework/Principal/Event.h"
 #include "fhiclcpp/types/Sequence.h"
@@ -14,7 +12,7 @@
 
 namespace mu2e {
 
-  class JointHelixProducer : public art::EDProducer {
+  class JointHelixFinder : public art::EDProducer {
 
   public:
     struct Config {
@@ -26,13 +24,16 @@ namespace mu2e {
           Comment("combo hits indexed by the time clusters")};
       fhicl::Atom<art::InputTag>   timeClusters           {Name("timeClusters"),
           Comment("input time clusters")};
-      fhicl::Atom<bool> fitMixedPair{Name("fitMixedPair"), Comment("Compatibility with archived jobs that disabled the experimental simultaneous fit"), false};
       fhicl::Atom<bool> findMultipleHelices{Name("findMultipleHelices"),
           Comment("Search unused straw pulses for a second particle and suppress overlapping seeds")};
+      fhicl::Atom<unsigned> minSeparatedStations{Name("minSeparatedStations"),
+          Comment("Independent stations with two spatially distinct crossings for a second seed")};
       fhicl::Atom<double> maxSharedHitFraction{Name("maxSharedHitFraction"),
           Comment("Maximum shared pulse fraction relative to the shorter seed for separate particles")};
-      fhicl::Atom<unsigned> adaptiveMode{Name("adaptiveMode"),
-          Comment("0: fixed winding grid, 1: widen at an edge, 2: refine near two peaks, 3: extend that scan to low-momentum absorber electrons")};
+      fhicl::Atom<bool> pruneWindings{Name("pruneWindings"),
+          Comment("Refine only the neighborhoods of the two strongest separated winding peaks")};
+      fhicl::Atom<unsigned> gapStations{Name("fullScanGapStations"),
+          Comment("Scan all rates across this many consecutive missing interior stations (0 disables)")};
       fhicl::Atom<bool>            skipImpossibleSupport  {Name("SkipImpossibleHitSupport"),
           Comment("skip clusters with insufficient hit support")};
       fhicl::Atom<bool>            protectedRequireCalo   {Name("ProtectedRequireCalo"),
@@ -47,8 +48,6 @@ namespace mu2e {
           Comment("count only viable protected seeds toward the limit")};
       fhicl::Atom<unsigned>        protectedMaxSeeds      {Name("ProtectedMaxSeedsPerCluster"),
           Comment("maximum protected seeds per time cluster")};
-      fhicl::Atom<unsigned>        bankMode               {Name("bankMode"),
-          Comment("default output bank (0)")};
       fhicl::Atom<bool>            auditInBandAliases     {Name("auditInBandAliases"),
           Comment("test aliases inside the default search band")};
       fhicl::Atom<bool>            viableOutputOnly       {Name("viableOutputOnly"),
@@ -72,7 +71,7 @@ namespace mu2e {
       fhicl::Sequence<double>      aliasFactors           {Name("aliasFactors"),
           Comment("winding rate multipliers for competing helices")};
       fhicl::Atom<double>          aliasMinMomentum       {Name("aliasMinMomentum"),
-          Comment("minimum momentum for an alias competitor (MeV/c)")};
+          Comment("minimum original seed momentum to test alternate windings (MeV/c)")};
       fhicl::Atom<double>          aliasMinDeltaCost      {Name("aliasMinDeltaCost"),
           Comment("minimum cost difference for the alias veto")};
       fhicl::Atom<double>          aliasMinSharedFraction {Name("aliasMinSharedFraction"),
@@ -195,13 +194,14 @@ namespace mu2e {
 
     using Parameters = art::EDProducer::Table<Config>;
 
-    JointHelixProducer(Parameters const& p, bool saveStrawClusters);
+    explicit JointHelixFinder(Parameters const& p);
 
   private:
     // seed selection and input collections
-    bool findMultipleHelices_, saveStrawClusters_;
+    bool findMultipleHelices_;
     double maxSharedHitFraction_;
-    unsigned adaptiveMode_;
+    unsigned gapStations_, minSeparatedStations_;
+    bool pruneWindings_;
     bool protectedRequireCalo_;
     bool protectedEnabled_, protectedAudit_, protectedViable_;
     unsigned protectedMaxSeeds_;
@@ -219,7 +219,7 @@ namespace mu2e {
     double outputCaloSigma_;
     double outputCaloMaxChi2_;
     art::InputTag rawTag_, phTag_, tcTag_;
-    jointHelix::Config cfg_;
+    jointHelix::Config cfg_{};
     unsigned maxSeeds_;
     double caloSigma_;
     float directionSignificance_;
@@ -229,6 +229,9 @@ namespace mu2e {
                                       art::ValidHandle<ComboHitCollection> const& strawHits,
                                       art::Ptr<TimeCluster> const& cluster,
                                       Tracker const& tracker) const;
+    void suppressSharedSeeds(HelixSeedCollection& seeds, Calorimeter const& calo,
+                             double offset) const;
+    double caloChi2(HelixSeed const& seed, Calorimeter const& calo, double offset) const;
     bool passesNecessaryOutputQuality(HelixSeed const& seed, Calorimeter const& calo,
                                       double offset) const;
 

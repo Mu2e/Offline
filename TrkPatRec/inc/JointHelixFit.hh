@@ -16,7 +16,9 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
-#include <stdexcept>
+#include "Offline/RecoDataProducts/inc/RobustHelix.hh"
+#include "cetlib_except/exception.h"
+#include "CLHEP/Units/PhysicalConstants.h"
 #include <utility>
 #include <vector>
 
@@ -24,10 +26,6 @@ namespace mu2e {
 
   namespace jointHelix {
 
-    constexpr double pi = 3.141592653589793238462643383279502884;
-    constexpr double defaultMergePhase = pi / 2.; // rad across the fitted z span
-    constexpr double defaultMinPitch = 140.;      // mm/rad
-    constexpr double defaultMaxPitch = 300.;      // mm/rad
     // At fixed q = d(phi)/dz, x and y are linear in the circle center and two
     // sinusoid coefficients. Solve for these four parameters before varying q.
     // Positions are in mm and q is in rad/mm.
@@ -44,7 +42,6 @@ namespace mu2e {
       std::uint64_t id = 0;
 
       // x, y, z are in mm. cxx, cyy and zVar are the x, y and z variances (mm^2);
-
       // cxy, cxz and cyz are the covariances between coordinates (also mm^2).
       double x = 0, y = 0, z = 0, cxx = 1, cxy = 0, cyy = 1, zVar = 0;
       double cxz = 0, cyz = 0;
@@ -54,106 +51,101 @@ namespace mu2e {
     };
 
     // Momentum in MeV/c for unit charge, radius in mm and magnetic field in tesla.
-    constexpr double momentumPerMmTesla = .299792458;
+    constexpr double momentumPerMmTesla = CLHEP::c_light / 1000.;
 
     // The trigger reports geometric momentum using its historical nominal-field convention.
-    constexpr double nominalMomentumPerMm = .3;
+    constexpr double nominalMomentumPerMm = RobustHelix::nominalMeVPerMm;
 
     // Search settings. JointHelixFinder supplies the configured values and field-dependent
     // momentum conversion. See TrkPatRec/fcl/jointHelixSeed.fcl for the Run 1A settings.
     struct Config {
       // Transverse momentum bounds (MeV/c) and minimum straw-hit extent along z (mm).
-      double minPt = 20;
-      double maxPt = 140;
-      double minClusterSpan = 100;
+      double minPt;
+      double maxPt;
+      double minClusterSpan;
 
       // Initial proposals may lie outside the final radius bounds by these factors.
       // looseCenterScale limits the distance of the circle center from the tracker axis.
-      double looseMinRadiusScale = .3;
-      double looseMaxRadiusScale = 1.5;
+      double looseMinRadiusScale;
+      double looseMaxRadiusScale;
       // Each bit enables one winding trial. The fixed-grid finder starts with every trial enabled.
       unsigned trialMask = ~0u;
-      double looseCenterScale = 3;
+      double looseCenterScale;
 
       // Two trial helices can represent one solution if their transverse separation
       // (mm RMS) and accumulated phase difference (rad) are small enough.
-      double mergeDistance = 10;
-      double mergePhase = defaultMergePhase;
+      double mergeDistance;
+      double mergePhase;
 
       // Shrink the winding grid by refineStepDivisor at each level. coarseSigmaDivisor
       // converts the grid spacing into transverse smearing; trustStepFraction limits a fit step.
-      double refineStepDivisor = 4;
-      double coarseSigmaDivisor = 4;
-      double trustStepFraction = .75;
+      double refineStepDivisor;
+      double coarseSigmaDivisor;
+      double trustStepFraction;
 
       // Search bounds for alternate |dphi/dz| (rad/mm). aliasSigma is the initial
       // transverse smearing (mm). Offset and step fractions are relative to the trial rate.
-      double aliasQMin = .00075;
-      double aliasQMax = .025;
-      double aliasSigma = 15;
-      double aliasOffsetFraction = .04;
-      double aliasCoarseStep = .06;
-      double aliasNativeStep = .025;
-      unsigned aliasCoarseIterations = 3;
-      unsigned aliasNativeIterations = 4;
+      double aliasQMin;
+      double aliasQMax;
+      double aliasSigma;
+      double aliasOffsetFraction;
+      double aliasCoarseStep;
+      double aliasNativeStep;
+      unsigned aliasCoarseIterations;
+      unsigned aliasNativeIterations;
 
-      // Use the fast probe score when each sampled straw has a single pulse.
       // skipImpossibleSupport permits an early exit when too few distinct straws remain.
-      bool singletonProbeFast = false;
-      bool skipImpossibleSupport = false;
+      bool skipImpossibleSupport;
 
       // Main search bounds in |dphi/dz| (rad/mm) and circle radius (mm).
       // bfieldConversion converts a geometric momentum in mm to MeV/c at the event field.
-      double qMin = .003, qMax = .008, minRadius = minPt / momentumPerMmTesla,
-             maxRadius = maxPt / momentumPerMmTesla;
-      double minMomentum = 30, maxMomentum = 400, bfieldConversion = momentumPerMmTesla;
+      double qMin, qMax, minRadius, maxRadius;
+      double minMomentum, maxMomentum, bfieldConversion;
 
       // Trial rates per winding sign, maximum sampled pulses, and numbers of tracker
       // quadruplets and tracker pairs with a calorimeter point used to propose circles.
-      std::size_t frequenciesPerSign = 32, maxHits = 128, quadSubsets = 16, caloPairSubsets = 20;
+      std::size_t frequenciesPerSign, maxHits, quadSubsets, caloPairSubsets;
 
       // First score up to probeHits straws. Keep perFrequency proposals per rate
       // and up to modeBank distinct solutions across rates. refineLevels counts grid
       // refinements; irlsIterations limits reweighted fit steps at each coarse level.
-      std::size_t probeHits = 20, perFrequency = 2, modeBank = 8, refineLevels = 3,
-                  irlsIterations = 3;
+      std::size_t probeHits, perFrequency, modeBank, refineLevels, irlsIterations;
 
       // Minimum compatible straws, maximum refinement steps at measured hit errors,
       // and maximum trial step lengths per fit step.
-      std::size_t minInliers = 8, nativeIterations = 4, maxLineSearch = 3;
+      std::size_t minInliers, nativeIterations, maxLineSearch;
 
       // Upper limits on a single score contribution at coarse and final resolution.
       // inlierQ is a cut on a hit's squared residual in error units (dimensionless).
-      double coarseCap = 9, nativeCap = 25, inlierQ = 9;
+      double coarseCap, nativeCap, inlierQ;
 
-      // Project z uncertainty into the transverse residual. targetFrequencyBank separates
-      // competing winding rates; targetKinematicBank also uses momentum and impact parameter.
+      // Project z uncertainty into the transverse residual. The protected search
+      // also tests momentum and impact parameter when ranking a winding.
       // auditInBandAliases includes alternate rates inside the target pitch range.
-      bool propagateZ = true;
-      bool targetFrequencyBank = true;
-      bool targetKinematicBank = false;
-      bool auditInBandAliases = false;
+      bool propagateZ;
+      bool targetKinematicBank;
+      bool auditInBandAliases;
 
       // Minimum momentum by winding sign (MeV/c) and signed impact parameter bounds (mm).
-      double targetMinPositiveMomentum = 70, targetMinNegativeMomentum = 65, targetD0Min = -150,
-             targetD0Max = 300;
+      double targetMinPositiveMomentum, targetMinNegativeMomentum, targetD0Min,
+             targetD0Max;
 
       // Target |dphi/dz| bounds from inverse pitch (rad/mm), and the maximum number
       // of distinct competing solutions retained.
-      double eligibleQMin = 1. / defaultMaxPitch, eligibleQMax = 1. / defaultMinPitch;
-      std::size_t challengerBank = 2;
+      double eligibleQMin, eligibleQMax;
+      std::size_t challengerBank;
 
       // Refit leading modes at q times each aliasFactor. aliasMinMomentum (MeV/c)
       // and aliasCheckModes limit which modes are tested. A veto requires a sufficient
       // score improvement and shared fraction of the original mode's inlier pulse IDs.
-      bool aliasCheck = true;
-      std::vector<double> aliasFactors{2., .5, -2., -.5};
-      double aliasMinMomentum = 0;
-      std::size_t aliasCheckModes = 3;
-      double aliasMinDeltaCost = 9, aliasMinSharedFraction = .5;
+      bool aliasCheck;
+      std::vector<double> aliasFactors;
+      double aliasMinMomentum;
+      std::size_t aliasCheckModes;
+      double aliasMinDeltaCost, aliasMinSharedFraction;
 
       // Initial state for reproducible selection of small hit subsets.
-      std::uint64_t randomSeed = 0x1537aabb9ULL;
+      std::uint64_t randomSeed;
     };
 
     // One candidate helix. At the reference plane z0 (midpoint of the sampled z range),
@@ -334,6 +326,10 @@ namespace mu2e {
                std::hypot(m.cx, m.cy) < c.looseCenterScale * c.maxRadius;
       }
 
+      inline bool inWindingRange(double q, Config const& c) {
+        return std::abs(q) >= c.qMin && std::abs(q) <= c.qMax;
+      }
+
       inline bool physical(const Model& m, const Config& c) {
         const double r = m.radius(), p = c.bfieldConversion * std::sqrt(r * r + 1 / (m.q * m.q));
         return r >= c.minRadius && r <= c.maxRadius && p >= c.minMomentum && p <= c.maxMomentum;
@@ -343,7 +339,7 @@ namespace mu2e {
       // and separate at its ends. Compare their accumulated phase and their RMS
       // transverse separation at the first, middle and last z of the fitted span.
       inline bool equivalent(const Model& a, const Model& b, double span, double tolerance,
-                             double maxPhase = defaultMergePhase) {
+                             double maxPhase) {
         if (a.q * b.q < 0)
           return false;
         if (std::abs(a.q - b.q) * span > maxPhase)
@@ -361,7 +357,7 @@ namespace mu2e {
       }
 
       inline void bankInsert(std::vector<Model>& bank, const Model& m, std::size_t capacity,
-                             double span, double tolerance, double maxPhase = defaultMergePhase) {
+                             double span, double tolerance, double maxPhase) {
         Model candidate = m;
         for (std::size_t j = 0; j < 3; ++j) {
           const auto p = m.position(m.z0 + (.5 * j - .5) * span);
@@ -385,6 +381,12 @@ namespace mu2e {
           bank.resize(capacity);
       }
 
+      inline double hitChi2(Hit const& hit, Model const& model, bool propagateZ) {
+        auto b = basis(hit, model.q, model.z0, 0);
+        if (propagateZ) b = projectedBasis(hit, b, b, model, 0, false);
+        return residual(hit, b, model);
+      }
+
     } // namespace detail
 
     class Seeder {
@@ -395,6 +397,95 @@ namespace mu2e {
       std::optional<Hit> calo_;
       double z0_ = 0, span_ = 0;
       using Bases = std::vector<detail::Basis>;
+
+      bool prepareHits(std::vector<Hit>& input) {
+        // Prepare one ordered pulse list for both searches.
+        for (auto& h : input)
+          if (h.strawId == std::numeric_limits<std::uint64_t>::max())
+            h.strawId = h.id;
+        input.erase(std::remove_if(input.begin(), input.end(),
+                                   [](const Hit& h) {
+                                     double a, b, c;
+                                     return !std::isfinite(h.x) || !std::isfinite(h.y) ||
+                                            !std::isfinite(h.z) || !detail::inverse(h, 0, a, b, c);
+                                   }),
+                    input.end());
+        std::sort(input.begin(), input.end(),
+                  [](const Hit& a, const Hit& b) { return a.id < b.id; });
+        input.erase(std::unique(input.begin(), input.end(),
+                                [](const Hit& a, const Hit& b) { return a.id == b.id; }),
+                    input.end());
+        std::sort(input.begin(), input.end(), [](const Hit& a, const Hit& b) {
+          return a.z < b.z || (a.z == b.z && a.id < b.id);
+        });
+
+        if (input.size() < 4)
+          return false;
+
+        // Keep both ends of the cluster when sampling hits in z order.
+        const std::size_t n = std::min(input.size(), cfg_.maxHits);
+
+        hits_.reserve(n);
+        for (std::size_t i = 0; i < n; ++i)
+          hits_.push_back(input[i * (input.size() - 1) / (n - 1)]);
+
+        // Group pulses by physical straw before testing how much independent support the cluster has.
+        for (std::size_t i = 0; i < hits_.size(); ++i) {
+          std::size_t g = 0;
+          while (g < groups_.size() &&
+                 hits_[groups_[g].front()].strawId != hits_[i].strawId)
+            ++g;
+          if (g == groups_.size())
+            groups_.push_back({});
+          groups_[g].push_back(i);
+        }
+
+        if (groups_.size() < 4 || (cfg_.skipImpossibleSupport && groups_.size() < cfg_.minInliers))
+          return false;
+
+        z0_ = .5 * (hits_.front().z + hits_.back().z);
+        span_ = hits_.back().z - hits_.front().z;
+
+        return span_ >= cfg_.minClusterSpan;
+      }
+
+      void sampleStraws(std::vector<std::array<std::size_t, 4>>& quads,
+                        std::vector<std::array<std::size_t, 2>>& pairs) const {
+        // Reuse the same straw subsets at every trial winding. The four-straw
+        // proposals and the two-straw-plus-calo proposals give the fit starting
+        // points even when unrelated hits spoil the whole-cluster estimate.
+        std::uint64_t random = cfg_.randomSeed;
+        for (std::size_t k = 0; k < cfg_.quadSubsets; ++k) {
+          std::array<std::size_t, 4> a{}, group{};
+          for (std::size_t j = 0; j < 4; ++j) {
+            group[j] = detail::next(random) % groups_.size();
+            for (std::size_t retry = 0; retry <= j; ++retry) {
+              bool duplicate = false;
+              for (std::size_t h = 0; h < j; ++h)
+                if (group[h] == group[j])
+                  duplicate = true;
+              if (!duplicate)
+                break;
+              group[j] = (group[j] + 1) % groups_.size();
+            }
+            const auto& g = groups_[group[j]];
+            a[j] = g[detail::next(random) % g.size()];
+          }
+          quads.push_back(a);
+        }
+
+        if (calo_)
+          for (std::size_t k = 0; k < cfg_.caloPairSubsets; ++k) {
+            const std::size_t a = detail::next(random) % groups_.size();
+            std::size_t b = detail::next(random) % groups_.size();
+            if (a == b)
+              b = (b + 1) % groups_.size();
+            const auto& ga = groups_[a];
+            const auto& gb = groups_[b];
+            pairs.push_back(
+                {ga[detail::next(random) % ga.size()], gb[detail::next(random) % gb.size()]});
+          }
+      }
 
       Bases prepare(double q, double sigma2, bool normal = true) {
         Bases v;
@@ -518,19 +609,22 @@ namespace mu2e {
                d0 >= cfg_.targetD0Min && d0 <= cfg_.targetD0Max;
       }
 
+      bool inTargetBank(const Model& m) const {
+        return cfg_.targetKinematicBank ? targetCompatible(m) : eligible(m);
+      }
+
       template <bool Probe>
       double coarseScore(Model& m, Bases const& bases, detail::Basis const* cb, double cap,
                          double cutoff) {
         double cost = 0;
         m.inliers = 0;
         const auto n = Probe ? std::min(cfg_.probeHits, groups_.size()) : groups_.size();
-        const bool fastProbe = Probe && probe_.valid;
         double vectorQ[4]{};
 
         // Each sampled straw has one pulse here. Add its score in the usual straw order
         // so a poor helix crosses the rejection threshold at the same hit.
         if constexpr (Probe) {
-          if (cfg_.singletonProbeFast && probe_.valid && probe_.count == n) {
+          if (probe_.valid && probe_.count == n) {
             for (std::size_t k = 0; k < n; ++k) {
               if (k % 4 == 0)
                 evaluateProbeFour(m, k, vectorQ);
@@ -552,11 +646,9 @@ namespace mu2e {
         }
         for (std::size_t k = 0; k < n; ++k) {
           auto g = Probe ? k * (groups_.size() - 1) / (n - 1) : k;
-          if (fastProbe && k % 4 == 0)
-            evaluateProbeFour(m, k, vectorQ);
           double best = std::numeric_limits<double>::infinity();
           for (auto i : groups_[g]) {
-            const double q = fastProbe ? vectorQ[k % 4] : detail::residual(hits_[i], bases[i], m);
+            const double q = detail::residual(hits_[i], bases[i], m);
             if (q < best)
               best = q;
           }
@@ -746,8 +838,8 @@ namespace mu2e {
             candidate.b += stepScale * delta[3];
             candidate.q += stepScale * delta[4];
             candidate.signatureValid = false;
-            if (candidate.q * model.q <= 0 || std::abs(candidate.q) < cfg_.qMin ||
-                std::abs(candidate.q) > cfg_.qMax || !detail::loosePhysical(candidate, cfg_))
+            if (candidate.q * model.q <= 0 || !detail::inWindingRange(candidate.q, cfg_) ||
+                !detail::loosePhysical(candidate, cfg_))
               continue;
             auto trialHitBases = prepare(candidate.q, extraVariance, false);
             std::optional<detail::Basis> trialCaloBasis;
@@ -816,7 +908,7 @@ namespace mu2e {
         // fitting below supplies an initialization, never the comparison population.
         for (double factor : cfg_.aliasFactors) {
           const double target = factor * source.q;
-          if (std::abs(target) < cfg_.qMin || std::abs(target) > cfg_.qMax)
+          if (!detail::inWindingRange(target, cfg_))
             continue;
           const bool inOldEligibleBand =
               std::abs(target) >= cfg_.eligibleQMin && std::abs(target) <= cfg_.eligibleQMax;
@@ -826,7 +918,11 @@ namespace mu2e {
           best.cost = std::numeric_limits<double>::infinity();
           const double sigma = cfg_.aliasSigma;
           for (double shift : {-cfg_.aliasOffsetFraction, 0., cfg_.aliasOffsetFraction}) {
+            // Refinement can keep its starting point if no step improves the fit.
+            // Apply the alias limits to each offset as well as the harmonic itself.
             const double q = target * (1 + shift);
+            if (!detail::inWindingRange(q, cfg_))
+              continue;
             auto bases = prepare(q, sigma * sigma);
             std::optional<detail::Basis> cb;
             if (calo_)
@@ -857,11 +953,11 @@ namespace mu2e {
                               cfg_.aliasCoarseIterations);
               m = jointRefine(m, 0, std::abs(target) * cfg_.aliasNativeStep,
                               cfg_.aliasNativeIterations);
-              if (!detail::physical(m, cfg_) || m.inliers < cfg_.minInliers)
+              if (!detail::inWindingRange(m.q, cfg_) || !detail::physical(m, cfg_) ||
+                  m.inliers < cfg_.minInliers)
                 continue;
-              // New opt-in audit domain only: an in-band harmonic rival can
-              // veto a protected target mode only if the rival is outside target
-              // kinematic space. Old out-of-frequency alias logic is unchanged.
+              // Inside the pitch range, keep the original if both fits satisfy
+              // the target momentum and impact-parameter cuts.
               if (inOldEligibleBand && targetCompatible(m))
                 continue;
               if (m.cost < best.cost)
@@ -877,16 +973,16 @@ namespace mu2e {
       }
 
     public:
-      explicit Seeder(Config c = Config{}) : cfg_(c) {
+      explicit Seeder(Config const& c) : cfg_(c) {
         if (c.maxHits < 4 || c.probeHits < 2 || c.frequenciesPerSign < 2 || c.qMin <= 0 ||
             c.qMax <= c.qMin || c.modeBank < 1 || c.perFrequency < 1)
-          throw std::invalid_argument("invalid variable-projection search bounds");
+          throw cet::exception("BADCONFIG") << "Invalid joint helix search bounds";
       }
 
     private:
       // Refine each bank, then test the best candidates against alternate windings.
       std::vector<Model> finishSeeds(std::vector<Hit> const& input, std::vector<Model> bank,
-                         std::vector<Model> challengers, double step) {
+                                     std::vector<Model> challengers, double step) {
         for (std::size_t level = 0; level < cfg_.refineLevels; ++level) {
           const double trust = cfg_.trustStepFraction * step;
           step /= cfg_.refineStepDivisor;
@@ -896,8 +992,7 @@ namespace mu2e {
           nextChallenges.reserve(cfg_.challengerBank + 1);
           auto refineOne = [&](const Model& start) {
             const auto m = jointRefine(start, sigma * sigma, trust, cfg_.irlsIterations);
-            const bool challenge = cfg_.targetFrequencyBank &&
-                                   !(cfg_.targetKinematicBank ? targetCompatible(m) : eligible(m));
+            const bool challenge = !inTargetBank(m);
             auto& destination = challenge ? nextChallenges : nextBank;
             const auto capacity = challenge ? cfg_.challengerBank : cfg_.modeBank;
             if (capacity)
@@ -917,9 +1012,7 @@ namespace mu2e {
               jointRefine(start, 0, std::max(step, minimumWindingStep), cfg_.nativeIterations);
           if (!detail::physical(m, cfg_) || m.inliers < cfg_.minInliers)
             return;
-          const bool challenge = cfg_.targetFrequencyBank &&
-                                 !(cfg_.targetKinematicBank ? targetCompatible(m) : eligible(m));
-          if (!challenge)
+          if (inTargetBank(m))
             detail::bankInsert(final, m, cfg_.modeBank, span_, cfg_.mergeDistance, cfg_.mergePhase);
         };
         for (const auto& start : bank)
@@ -976,125 +1069,30 @@ namespace mu2e {
           calo.reset();
         const bool enabled = searchProtected && (!requireCalo || calo.has_value());
 
-        // The protected search applies target momentum and impact-parameter cuts to the same proposals.
-        Config targetConfig = cfg;
-        targetConfig.targetKinematicBank = true;
-        targetConfig.auditInBandAliases = auditProtected;
-        Seeder legacy(cfg), target(targetConfig);
+        Seeder ordinary(cfg), target(cfg);
         SeedCandidates output;
-        legacy.calo_ = calo;
-
-        // Prepare one ordered pulse list for both searches.
-        for (auto& h : input)
-          if (h.strawId == std::numeric_limits<std::uint64_t>::max())
-            h.strawId = h.id;
-        input.erase(std::remove_if(input.begin(), input.end(),
-                                   [](const Hit& h) {
-                                     double a, b, c;
-                                     return !std::isfinite(h.x) || !std::isfinite(h.y) ||
-                                            !std::isfinite(h.z) || !detail::inverse(h, 0, a, b, c);
-                                   }),
-                    input.end());
-        std::sort(input.begin(), input.end(),
-                  [](const Hit& a, const Hit& b) { return a.id < b.id; });
-        input.erase(std::unique(input.begin(), input.end(),
-                                [](const Hit& a, const Hit& b) { return a.id == b.id; }),
-                    input.end());
-        std::sort(input.begin(), input.end(), [](const Hit& a, const Hit& b) {
-          return a.z < b.z || (a.z == b.z && a.id < b.id);
-        });
-
-        if (input.size() < 4)
+        if (!ordinary.prepareHits(input))
           return output;
-
-        // Keep both ends of the cluster when sampling hits in z order.
-        const std::size_t n = std::min(input.size(), cfg.maxHits);
-
-        for (std::size_t i = 0; i < n; ++i) {
-          const auto& h = input[i * (input.size() - 1) / (n - 1)];
-          legacy.hits_.push_back(h);
-
-        }
-
-        // Group pulses by physical straw before testing how much independent support the cluster has.
-        for (std::size_t i = 0; i < legacy.hits_.size(); ++i) {
-          std::size_t g = 0;
-          while (g < legacy.groups_.size() &&
-                 legacy.hits_[legacy.groups_[g].front()].strawId != legacy.hits_[i].strawId)
-            ++g;
-          if (g == legacy.groups_.size())
-            legacy.groups_.push_back({});
-          legacy.groups_[g].push_back(i);
-        }
-
-
-        if (legacy.groups_.size() < 4)
-          return output;
-
-        legacy.z0_ = .5 * (legacy.hits_.front().z + legacy.hits_.back().z);
-        legacy.span_ = legacy.hits_.back().z - legacy.hits_.front().z;
-
-        if (legacy.span_ < cfg.minClusterSpan || cfg.frequenciesPerSign < 2)
-          return output;
-
-        if (legacy.calo_) {
-          double a, b, c;
-          if (!detail::inverse(*legacy.calo_, 0, a, b, c))
-            legacy.calo_.reset();
-        }
-        if (cfg.skipImpossibleSupport && legacy.groups_.size() < cfg.minInliers)
-          return output;
-
+        ordinary.calo_ = calo;
+        target.cfg_.targetKinematicBank = true;
+        target.cfg_.auditInBandAliases = auditProtected;
         if (enabled) {
-          target.hits_ = legacy.hits_;
-          target.groups_ = legacy.groups_;
-          target.calo_ = legacy.calo_;
-          target.z0_ = legacy.z0_;
-          target.span_ = legacy.span_;
+          target.hits_ = ordinary.hits_;
+          target.groups_ = ordinary.groups_;
+          target.calo_ = ordinary.calo_;
+          target.z0_ = ordinary.z0_;
+          target.span_ = ordinary.span_;
         }
 
-        // Reuse the same straw subsets at every trial winding. The four-straw
-        // proposals and the two-straw-plus-calo proposals give the fit starting
-        // points even when unrelated hits spoil the whole-cluster estimate.
-        std::uint64_t random = cfg.randomSeed;
         std::vector<std::array<std::size_t, 4>> quads;
-        for (std::size_t k = 0; k < cfg.quadSubsets; ++k) {
-          std::array<std::size_t, 4> a{}, group{};
-          for (std::size_t j = 0; j < 4; ++j) {
-            group[j] = detail::next(random) % legacy.groups_.size();
-            for (std::size_t retry = 0; retry <= j; ++retry) {
-              bool duplicate = false;
-              for (std::size_t h = 0; h < j; ++h)
-                if (group[h] == group[j])
-                  duplicate = true;
-              if (!duplicate)
-                break;
-              group[j] = (group[j] + 1) % legacy.groups_.size();
-            }
-            const auto& g = legacy.groups_[group[j]];
-            a[j] = g[detail::next(random) % g.size()];
-          }
-          quads.push_back(a);
-        }
-
         std::vector<std::array<std::size_t, 2>> pairs;
-        if (legacy.calo_)
-          for (std::size_t k = 0; k < cfg.caloPairSubsets; ++k) {
-            const std::size_t a = detail::next(random) % legacy.groups_.size();
-            std::size_t b = detail::next(random) % legacy.groups_.size();
-            if (a == b)
-              b = (b + 1) % legacy.groups_.size();
-            const auto& ga = legacy.groups_[a];
-            const auto& gb = legacy.groups_[b];
-            pairs.push_back(
-                {ga[detail::next(random) % ga.size()], gb[detail::next(random) % gb.size()]});
-          }
+        ordinary.sampleStraws(quads, pairs);
 
         const double step = (cfg.qMax - cfg.qMin) / (cfg.frequenciesPerSign - 1),
-                     initialSigma = cfg.maxRadius * step * legacy.span_ / cfg.coarseSigmaDivisor;
-        std::vector<Model> legacyBank, legacyChallenges, targetBank, targetChallenges;
-        legacyBank.reserve(cfg.modeBank + 1);
-        legacyChallenges.reserve(cfg.challengerBank + 1);
+                     initialSigma = cfg.maxRadius * step * ordinary.span_ / cfg.coarseSigmaDivisor;
+        std::vector<Model> ordinaryBank, ordinaryChallenges, targetBank, targetChallenges;
+        ordinaryBank.reserve(cfg.modeBank + 1);
+        ordinaryChallenges.reserve(cfg.challengerBank + 1);
         if (enabled) {
           targetBank.reserve(cfg.modeBank + 1);
           targetChallenges.reserve(cfg.challengerBank + 1);
@@ -1102,20 +1100,20 @@ namespace mu2e {
 
         // Cache the phase increment at each hit so both searches can use the same winding scan.
         std::vector<std::array<double, 2>> rotations;
-        rotations.reserve(legacy.hits_.size());
-        for (auto const& h : legacy.hits_) {
+        rotations.reserve(ordinary.hits_.size());
+        for (auto const& h : ordinary.hits_) {
           rotations.push_back(
-              {std::cos(step * (h.z - legacy.z0_)), std::sin(step * (h.z - legacy.z0_))});
+              {std::cos(step * (h.z - ordinary.z0_)), std::sin(step * (h.z - ordinary.z0_))});
         }
 
         for (int sign : {-1, 1}) {
-          auto bases = legacy.prepare(sign * cfg.qMin, initialSigma * initialSigma);
+          auto bases = ordinary.prepare(sign * cfg.qMin, initialSigma * initialSigma);
           std::optional<detail::Basis> cb;
-          if (legacy.calo_)
-            cb = detail::basis(*legacy.calo_, sign * cfg.qMin, legacy.z0_,
+          if (ordinary.calo_)
+            cb = detail::basis(*ordinary.calo_, sign * cfg.qMin, ordinary.z0_,
                                initialSigma * initialSigma);
-          const double cc = legacy.calo_ ? std::cos(step * (legacy.calo_->z - legacy.z0_)) : 1.,
-                       cs = legacy.calo_ ? std::sin(step * (legacy.calo_->z - legacy.z0_)) : 0.;
+          const double cc = ordinary.calo_ ? std::cos(step * (ordinary.calo_->z - ordinary.z0_)) : 1.,
+                       cs = ordinary.calo_ ? std::sin(step * (ordinary.calo_->z - ordinary.z0_)) : 0.;
           for (std::size_t f = 0; f < cfg.frequenciesPerSign; ++f) {
             const double q = sign * (cfg.qMin + step * f);
             if (f) {
@@ -1125,23 +1123,22 @@ namespace mu2e {
                              ss = sign * b.c * rotations[i][1] + b.s * rotations[i][0];
                 b.c = c;
                 b.s = ss;
-                detail::assemble(legacy.hits_[i], b);
+                detail::assemble(ordinary.hits_[i], b);
               }
               if (cb) {
                 const double c = cb->c * cc - sign * cb->s * cs,
                              ss = sign * cb->c * cs + cb->s * cc;
                 cb->c = c;
                 cb->s = ss;
-                detail::assemble(*legacy.calo_, *cb);
+                detail::assemble(*ordinary.calo_, *cb);
               }
             }
 
-            // The fixed single-bank scan uses scalar residuals. Preserve its rounding.
-            if (searchProtected) legacy.prepareProbe(bases);
             if (f < 32 && !(cfg.trialMask & (1u << f))) continue;
-            std::vector<Model> legacyShort, legacyBackground, targetShort, targetBackground;
-            for (auto* v : {&legacyShort, &legacyBackground})
-              v->reserve(cfg.perFrequency + 1);
+            // Use the same preliminary score whether or not a protected collection is requested.
+            ordinary.prepareProbe(bases);
+            std::vector<Model> ordinaryShort, targetShort, targetBackground;
+            ordinaryShort.reserve(cfg.perFrequency + 1);
             if (enabled)
               for (auto* v : {&targetShort, &targetBackground})
                 v->reserve(cfg.perFrequency + 1);
@@ -1161,30 +1158,30 @@ namespace mu2e {
             auto propose = [&](detail::Normal const& normal) {
               Model m;
               m.q = q;
-              m.z0 = legacy.z0_;
+              m.z0 = ordinary.z0_;
               if (!detail::solve(normal, m) || !detail::loosePhysical(m, cfg))
                 return;
               const auto cutoff = [&](auto const& shortlist) {
                 return shortlist.size() == cfg.perFrequency ? shortlist.back().cost
                                                             : std::numeric_limits<double>::infinity();
               };
-              const double ordinaryCut = cutoff(legacyShort);
+              const double ordinaryCut = cutoff(ordinaryShort);
               if (enabled) {
                 auto& shortlist = target.targetCompatible(m) ? targetShort : targetBackground;
                 const double protectedCut = cutoff(shortlist);
                 // Both banks score the same circle. Stop once neither can keep it.
-                legacy.score(m, bases, cb ? &*cb : nullptr, cfg.coarseCap, true, false,
+                ordinary.score(m, bases, cb ? &*cb : nullptr, cfg.coarseCap, true, false,
                              std::max(ordinaryCut, protectedCut));
                 keepProposal(m, protectedCut, shortlist);
               } else {
-                legacy.score(m, bases, cb ? &*cb : nullptr, cfg.coarseCap, true, false, ordinaryCut);
+                ordinary.score(m, bases, cb ? &*cb : nullptr, cfg.coarseCap, true, false, ordinaryCut);
               }
-              keepProposal(m, ordinaryCut, legacyShort);
+              keepProposal(m, ordinaryCut, ordinaryShort);
             };
 
             // Try a whole-cluster fit and the same subset fits in both banks.
             detail::Normal all{};
-            for (auto const& g : legacy.groups_) {
+            for (auto const& g : ordinary.groups_) {
               detail::add(all, bases[g.front()]);
             }
             if (cb) {
@@ -1205,42 +1202,37 @@ namespace mu2e {
               propose(normal);
             }
 
-            // Rescore each bank's shortlist on all sampled straws before advancing the winding rate.
-            auto completeFrequency = [&](Seeder& state, std::vector<Model>& shortlist,
-                                         std::vector<Model>& background, std::vector<Model>& bank,
-                                         std::vector<Model>& challengers) {
-              for (int proposalClass : {0, 1})
-                for (auto& m : (proposalClass ? background : shortlist)) {
-                  const bool challenge =
-                      cfg.targetFrequencyBank &&
-                      !(state.cfg_.targetKinematicBank ? state.targetCompatible(m)
-                                                       : state.eligible(m));
-                  auto& destination = challenge ? challengers : bank;
-                  const auto capacity = challenge ? cfg.challengerBank : cfg.modeBank;
-                  if (capacity == 0)
-                    continue;
-                  const double cutoff = destination.size() == capacity
-                                            ? destination.back().cost
-                                            : std::numeric_limits<double>::infinity();
-                  if (state.score(m, bases, cb ? &*cb : nullptr, cfg.coarseCap, false, false,
-                                  cutoff) <= cutoff)
-                    detail::bankInsert(destination, m, capacity, legacy.span_, initialSigma,
-                                       cfg.mergePhase);
-                }
+            // Recheck shortlisted circles against every sampled straw.
+            auto complete = [&](Seeder& state, std::vector<Model>& shortlist,
+                                std::vector<Model>& bank, std::vector<Model>& challengers) {
+              for (auto& m : shortlist) {
+                const bool challenge = !state.inTargetBank(m);
+                auto& destination = challenge ? challengers : bank;
+                const auto capacity = challenge ? cfg.challengerBank : cfg.modeBank;
+                if (capacity == 0) continue;
+                const double cutoff = destination.size() == capacity
+                                          ? destination.back().cost
+                                          : std::numeric_limits<double>::infinity();
+                if (state.score(m, bases, cb ? &*cb : nullptr, cfg.coarseCap, false, false,
+                                cutoff) <= cutoff)
+                  detail::bankInsert(destination, m, capacity, ordinary.span_, initialSigma,
+                                     cfg.mergePhase);
+              }
             };
 
-            completeFrequency(legacy, legacyShort, legacyBackground, legacyBank, legacyChallenges);
-            if (enabled)
-              completeFrequency(target, targetShort, targetBackground, targetBank,
-                                targetChallenges);
+            complete(ordinary, ordinaryShort, ordinaryBank, ordinaryChallenges);
+            if (enabled) {
+              complete(target, targetShort, targetBank, targetChallenges);
+              complete(target, targetBackground, targetBank, targetChallenges);
+            }
           }
         }
 
         // The two searches share the initial circle proposals. Refine their
         // shortlists separately: the protected search reserves places for seeds
         // in the target momentum, pitch and impact-parameter ranges.
-        output.ordinary = legacy.finishSeeds(input, std::move(legacyBank),
-                                           std::move(legacyChallenges), step);
+        output.ordinary = ordinary.finishSeeds(input, std::move(ordinaryBank),
+                                              std::move(ordinaryChallenges), step);
         if (enabled)
           output.protectedBank = target.finishSeeds(input, std::move(targetBank),
                                                     std::move(targetChallenges), step);

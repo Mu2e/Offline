@@ -8,14 +8,8 @@ physics.producers.SharedRawTC : {
 }
 
 physics.producers.NewSeeds : {
-#include "Offline/TrkPatRec/fcl/jointHelixParameters.fcl"
-  module_type : JointHelixFinder
+#include "Offline/TrkPatRec/fcl/jointRun1AOnlineParameters.fcl"
   rawHits : TrigMakeSH
   clusterHits : TrigMakeSH
   timeClusters : SharedRawTC
-  frequencies : 5
-  SkipImpossibleHitSupport : true
-  ProtectedEnabled : true
-  ProtectedRequireCalo : true
-  ProtectedMaxEDepAvg : 0.0025
 }

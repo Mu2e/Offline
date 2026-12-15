@@ -14,6 +14,7 @@
 #include "cetlib_except/exception.h"
 #include "fhiclcpp/types/Atom.h"
 #include "fhiclcpp/types/Sequence.h"
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -30,10 +31,14 @@ namespace mu2e {
 
   public:
     struct Config {
-      fhicl::Atom<art::InputTag> rawHits{fhicl::Name{"rawHits"}};
-      fhicl::Sequence<art::InputTag> timeClusterSources{fhicl::Name{"timeClusterSources"}};
-      fhicl::Sequence<art::InputTag> sourceHitCollections{fhicl::Name{"sourceHitCollections"}};
-      fhicl::Atom<bool> includeAdditional{fhicl::Name{"IncludeAdditional"}};
+      fhicl::Atom<art::InputTag> rawHits{fhicl::Name{"rawHits"},
+          fhicl::Comment{"Common straw-pulse collection used for output indices"}};
+      fhicl::Sequence<art::InputTag> timeClusterSources{fhicl::Name{"timeClusterSources"},
+          fhicl::Comment{"Ordered cluster collections; the first supplies the primary proposals"}};
+      fhicl::Sequence<art::InputTag> sourceHitCollections{fhicl::Name{"sourceHitCollections"},
+          fhicl::Comment{"ComboHit input indexed by each cluster source, in the same order"}};
+      fhicl::Atom<bool> includeAdditional{fhicl::Name{"IncludeAdditional"},
+          fhicl::Comment{"Append distinct proposals from the remaining sources"}};
     };
 
     using Parameters = art::EDProducer::Table<Config>;
@@ -75,6 +80,18 @@ namespace mu2e {
       for (std::size_t source = 0; source < sourceCount(); ++source) {
         auto const clusters = event.getValidHandle<TimeClusterCollection>(tcTags_[source]);
         auto const sourceHits = event.getValidHandle<ComboHitCollection>(hitTags_[source]);
+        // TimeCluster stores bare indices. Its producer must have read the paired
+        // ComboHit product. Two different panel-hit collections can share raw straws.
+        auto const& parents = clusters.provenance()->parents();
+        auto const& hitType = sourceHits.provenance()->productDescription().producedClassName();
+        unsigned hitParents = 0;
+        for (auto const id : parents) {
+          auto desc = event.getProductDescription(id);
+          if (desc && desc->producedClassName() == hitType) ++hitParents;
+        }
+        if (hitParents != 1 || std::find(parents.begin(), parents.end(), sourceHits.id()) == parents.end())
+          throw cet::exception("RECO") << tcTags_[source] << " must index a single ComboHit parent, "
+                                       << hitTags_[source];
         for (std::size_t ti = 0; ti < clusters->size(); ++ti) {
           auto const& original = clusters->at(ti);
           // A member index belongs to this finder's combo-hit collection. Expand

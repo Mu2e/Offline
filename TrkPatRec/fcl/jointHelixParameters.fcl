@@ -1,9 +1,10 @@
 # Shared joint finder settings. Include inside the producer table before profile overrides.
   # Winding search and second-track recovery
-  adaptiveMode : 0                     # fixed grid
+  pruneWindings : false                # fit every configured winding rate
+  fullScanGapStations : 4              # recover turn ambiguities across four or more missing stations
   findMultipleHelices : false          # search remaining straw hits for a second track
+  minSeparatedStations : 2             # confirm spatial separation in a second station
   maxSharedHitFraction : 0.5           # maximum fraction of the shorter seed shared by two tracks
-  bankMode : 0                         # ordinary output bank
   frequencies : 32                     # trials per sign on the fixed grid; Run 1A profiles override this
   quadSubsets : 16
   caloPairSubsets : 20
@@ -13,7 +14,7 @@
   directionSignificance : 3
   enableAliasVeto : true
   aliasFactors : [ 2.0 ]
-  aliasMinMomentum : 65                # MeV/c
+  aliasMinMomentum : 65                # test original seeds at or above this momentum (MeV/c)
   aliasMinDeltaCost : 9
   aliasMinSharedFraction : 0.5
   auditInBandAliases : false

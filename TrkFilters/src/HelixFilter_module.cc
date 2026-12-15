@@ -117,7 +117,7 @@ namespace mu2e
                                     calo->G4Info().get<double>("FEEZLength"));
         auto const& h = seed.helix();
         const double q =
-            research::calorimeterSpatialQ(h.centerx(), h.centery(), h.radius(), h.lambda(), h.fz0(),
+            calorimeterSpatialQ(h.centerx(), h.centery(), h.radius(), h.lambda(), h.fz0(),
                                           p.x(), p.y(), p.z() - offset, caloSigma);
         return std::isfinite(q) && q <= maxCaloChi2;
       }
@@ -126,7 +126,7 @@ namespace mu2e
       bool passesHitTiming(HelixSeed const& seed) const {
         if (maxTimingDeltaQ < 0.)
           return true;
-        std::vector<research::TimedZMeasurement> rows;
+        std::vector<TimedZMeasurement> rows;
         rows.reserve(seed.hits().size());
         for (auto const& h : seed.hits()) {
           if (h.flag().hasAnyProperty(StrawHitFlag::outlier))
@@ -137,7 +137,7 @@ namespace mu2e
           rows.push_back({h.pos().z(), h.correctedTime(), h.timeVar(), zz});
         }
         auto const result =
-            research::physicalTimingDeltaQ(rows, seed.helix().radius(), seed.helix().lambda());
+            physicalTimingDeltaQ(rows, seed.helix().radius(), seed.helix().lambda());
         return result.valid && result.deltaQ <= maxTimingDeltaQ;
       }
 
@@ -187,7 +187,11 @@ namespace mu2e
       HelixCutsTool(int helicity, const HelixCutsConfig& config):
         _configured  (config.configured()),
         _goodh       (config.helixFitFlag()){
-        if (config.strawCuts()) _strawCuts.emplace(*config.strawCuts());
+        if (auto cuts = config.strawCuts()) {
+          if (config.maxChi2XY() || config.maxChi2PhiZ())
+            throw cet::exception("BADCONFIG") << "Use either strawCuts or maxChi2XY/maxChi2PhiZ";
+          _strawCuts.emplace(*cuts);
+        }
         if (_configured){
           config.requireCaloCluster(_hascc);
           config.doHelicityCheck(_doHelicityCheck);
@@ -240,7 +244,7 @@ namespace mu2e
 
         //check the helicity
         if (_doHelicityCheck && !(Helix.helix().helicity() == Helicity(_hel)))  return false;
-        float mm2MeV = 3./10.;//FIXME!
+        constexpr float mm2MeV = RobustHelix::nominalMeVPerMm;
         HelixTool::StrawNoSignal noSignal;
         if (_trackerStatus) {
           noSignal = [status = _trackerStatus](StrawId const& sid) { return status->noSignal(sid) || status->suppress(sid); };

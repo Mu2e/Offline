@@ -59,6 +59,7 @@ namespace mu2e {
       if (chi <= maxCoreChi2)
         ++quality.coreHits;
     }
+    if (quality.hits == 0) return std::nullopt;
     // Each straw supplies two transverse coordinates to the five-parameter helix.
     quality.reducedChi2 = sum / std::max(1., 2. * quality.hits - 5.);
     return quality;
