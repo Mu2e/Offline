@@ -2,14 +2,13 @@
 #define CaloConditions_CalLaserMap_hh
 
 //
-// CalLaserMap converts between offline and readout SiPM channel numbers
+// CalLaserMap links each crystal with its laser fiber bundle and the two pin-diodes
 //
 
 #include "Offline/Mu2eInterfaces/inc/ProditionsEntity.hh"
 #include "Offline/DataProducts/inc/CaloConst.hh"
 #include "Offline/DataProducts/inc/CrystalId.hh"
 #include "Offline/DataProducts/inc/CaloSiPMId.hh"
-#include "fhiclcpp/ParameterSet.h"
 #include <array>
 #include <iostream>
 
@@ -26,7 +25,6 @@ namespace mu2e {
 
     constexpr static const char* cxname = {"CalLaserMap"};
 
-    // construct with constants, then some values are computed and filled below
     CalLaserMap(const BundleArray& cry2Bundle, const PinArray& cry2Pin1, const PinArray& cry2Pin2) :
        ProditionsEntity(cxname),
        _cry2Bundle(cry2Bundle),
@@ -36,12 +34,12 @@ namespace mu2e {
     virtual ~CalLaserMap() = default;
 
     uint bundleId(CrystalId cryId) const;
-    CaloSiPMId Pin1Id(CrystalId cryId) const;
-    CaloSiPMId Pin2Id(CrystalId cryId) const;
+    CaloSiPMId pin1Id(CrystalId cryId) const;
+    CaloSiPMId pin2Id(CrystalId cryId) const;
 
     uint bundleId(CaloSiPMId offId) const;
-    CaloSiPMId Pin1Id(CaloSiPMId offId) const;
-    CaloSiPMId Pin2Id(CaloSiPMId offId) const;
+    CaloSiPMId pin1Id(CaloSiPMId offId) const;
+    CaloSiPMId pin2Id(CaloSiPMId offId) const;
 
     void print(std::ostream& os) const;
 

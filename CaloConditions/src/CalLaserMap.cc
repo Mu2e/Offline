@@ -14,42 +14,42 @@ uint CalLaserMap::bundleId(CrystalId cryId) const {
   return _cry2Bundle[cryId.id()];
 }
 
-CaloSiPMId CalLaserMap::Pin1Id(CrystalId cryId) const {
+CaloSiPMId CalLaserMap::pin1Id(CrystalId cryId) const {
   if (!cryId.isValid()) {
     throw cet::exception("CALLASERMAP_RANGE")
-        << "CalLaserMap::Pin1Id invalid input cryId" << cryId << std::endl;
+        << "CalLaserMap::pin1Id invalid input cryId" << cryId << std::endl;
   }
   return _cry2Pin1[cryId.id()];
 }
 
-CaloSiPMId CalLaserMap::Pin2Id(CrystalId cryId) const {
+CaloSiPMId CalLaserMap::pin2Id(CrystalId cryId) const {
   if (!cryId.isValid()) {
     throw cet::exception("CALLASERMAP_RANGE")
-        << "CalLaserMap::Pin2Id invalid input cryId" << cryId << std::endl;
+        << "CalLaserMap::pin2Id invalid input cryId" << cryId << std::endl;
   }
   return _cry2Pin2[cryId.id()];
 }
 
 uint CalLaserMap::bundleId(CaloSiPMId offId) const {
-  if (!offId.isValid()) {
+  if (!offId.isCrystal()) {
     throw cet::exception("CALLASERMAP_RANGE")
         << "CalLaserMap::bundleId invalid input offId" << offId << std::endl;
   }
   return _cry2Bundle[offId.crystal().id()];
 }
 
-CaloSiPMId CalLaserMap::Pin1Id(CaloSiPMId offId) const {
-  if (!offId.isValid()) {
+CaloSiPMId CalLaserMap::pin1Id(CaloSiPMId offId) const {
+  if (!offId.isCrystal()) {
     throw cet::exception("CALLASERMAP_RANGE")
-        << "CalLaserMap::Pin1Id invalid input offId" << offId << std::endl;
+        << "CalLaserMap::pin1Id invalid input offId" << offId << std::endl;
   }
   return _cry2Pin1[offId.crystal().id()];
 }
 
-CaloSiPMId CalLaserMap::Pin2Id(CaloSiPMId offId) const {
-  if (!offId.isValid()) {
+CaloSiPMId CalLaserMap::pin2Id(CaloSiPMId offId) const {
+  if (!offId.isCrystal()) {
     throw cet::exception("CALLASERMAP_RANGE")
-        << "CalLaserMap::Pin2Id invalid input offId" << offId << std::endl;
+        << "CalLaserMap::pin2Id invalid input offId" << offId << std::endl;
   }
   return _cry2Pin2[offId.crystal().id()];
 }

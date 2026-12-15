@@ -32,25 +32,36 @@ namespace mu2e {
     }
 
     uint16_t nRead(0);
+    size_t lineNumber(0);
     std::string line;
     while (std::getline(ordFile, line)) {
+      ++lineNumber;
+
+      // Skip empty lines and comments
+      auto first = line.find_first_not_of(" \t\r");
+      if (first == std::string::npos || line[first] == '#') continue;
+
       uint16_t cid,bid,p1id,p2id;
 
       std::istringstream iss(line);
       if (!(iss >> cid >> bid >> p1id >> p2id)) {
         throw cet::exception("CALLASERMAPMAKER_RANGE")
-        << "file format invalid on line "<<nRead+1<<"\n";
+        << "file format invalid on line "<<lineNumber<<"\n";
       }
 
       // Check that there is nothing left on the line
       float extra;
       if (iss >> extra) {
         throw cet::exception("CALLASERMAPMAKER_RANGE")
-        << "file format invalid on line "<<nRead+1<<"\n";
+        << "file format invalid on line "<<lineNumber<<"\n";
       }
 
       if(cid >= CaloConst::_nCrystal) {
         throw cet::exception("CALLASERMAPMAKER_RANGE") << "CalLaserMapMaker read invalid cryId" << cid << endl;
+      }
+
+      if (cid != nRead) {
+        throw cet::exception("CALLASERMAPMAKER_RANGE") << "CalLaserMapMaker read unsorted cryId" << cid << endl;
       }
 
       if(bid != CaloConst::_invalidBundle && bid >= CaloConst::_nLaserBundles) {
@@ -71,10 +82,10 @@ namespace mu2e {
       ++nRead;
     }
 
-    if(nRead != CaloConst::_nChannel) {
+    if(nRead != CaloConst::_nCrystal) {
       throw cet::exception("CALLASERMAPMAKER_COUNT")
         << "CalLaserMapMaker read the wrong number of id's "
-        << nRead << ", expected " << CaloConst::_nChannel << endl;
+        << nRead << ", expected " << CaloConst::_nCrystal << endl;
     }
 
     auto ptr = make_shared<CalLaserMap>(cry2Bundle, cry2Pin1, cry2Pin2);
