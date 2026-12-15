@@ -1,5 +1,5 @@
-#ifndef CaloConditions_CalCalibConfig_hh
-#define CaloConditions_CalCalibConfig_hh
+#ifndef CaloConfig_CalCalibConfig_hh
+#define CaloConfig_CalCalibConfig_hh
 //
 // Initialize calibration info from fcl
 // author: S. Middleton 2022

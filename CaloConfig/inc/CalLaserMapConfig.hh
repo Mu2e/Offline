@@ -1,5 +1,5 @@
-#ifndef CaloConditions_CalLaserMapConfig_hh
-#define CaloConditions_CalLaserMapConfig_hh
+#ifndef CaloConfig_CalLaserMapConfig_hh
+#define CaloConfig_CalLaserMapConfig_hh
 //
 // Initialize CalLaserMap from fcl
 //

@@ -1,5 +1,5 @@
-#ifndef CaloConditions_CalDAQMapConfig_hh
-#define CaloConditions_CalDAQMapConfig_hh
+#ifndef CaloConfig_CalDAQMapConfig_hh
+#define CaloConfig_CalDAQMapConfig_hh
 //
 // Initialize CalDAQMap from fcl
 //
