@@ -188,8 +188,8 @@ Mu2eKinKal : {
       StrawMaterialUpdaterSettings : [
       # ionization location (xi_T), ionization width (xi_T), min N active straws, diag
       # one entry per StrawMaterialUpdater in MetaIterationSettings (the first T=0 meta-iteration, and the last)
-      [ 0.62, 1.72, 5, 0 ],
-      [ 0.62, 1.72, 5, 0 ]
+      [ 0.62, 1.88, 5, 0 ],
+      [ 0.62, 1.88, 5, 0 ]
     ]
 }
 
