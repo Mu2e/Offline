@@ -13,8 +13,7 @@ KinKalGeom : {
     # Global default (1 = moyalmean). Thidck concrete overrides to bethemean via a trailing
     # token in MaterialsList.data (KinKal 3.7.0+).
     IonizationEnergyLossMode : 1 # Moyal mean
-    SolidScatteringFraction : 0.9999999
-    GasScatteringFraction : 0.9999999
+    ScatteringFraction : 0.9999999 # Lynch-Dahl F, common to all materials
     # radiation energy loss photon fraction cutoffs, separately for the mean and the variance
     ElectronBrehmsMeanFraction : 0.04 # interim tune (2026-12) with the StrawMaterialUpdater, after hit-error tuning
     ElectronBrehmsVarFraction : 0.0135

@@ -2,8 +2,8 @@
 #define Mu2eKinKal_StrawMaterialUpdater_hh
 //
 //  Track-level correction of the straw material effects: a KinKal LamellarMaterialUpdater (see KinKal Fit/LamellarMaterialUpdater.hh)
-//  using the gas, wall and wire crossings of the active straws of the track, with the straw wall material scattering
-//  fraction (KinKalGeom SolidScatteringFraction) for the total. The scale is passed as a StrawMaterialScale payload,
+//  using the gas, wall and wire crossings of the active straws of the track, with the common Lynch-Dahl scattering
+//  fraction (KinKalGeom ScatteringFraction) for the total. The scale is passed as a StrawMaterialScale payload,
 //  which only the KKStrawXings read, in their first update of the meta-iteration. It is computed from the state at the
 //  end of the previous meta-iteration. Straw crossings not yet updated (at the start of a fit, or added by an extension)
 //  use the material crossings they will have after their first update.
@@ -27,7 +27,6 @@ namespace mu2e {
       explicit StrawMaterialUpdater(StrawMaterialConfig const& smconfig) : MU(smconfig.config_) {}
     protected:
       KinKal::MaterialXingCol const* materialXings(EXING const& exing, KinKal::MetaIterConfig const& miconfig, KinKal::MaterialXingCol& buffer) const override;
-      double scatterFraction(EXING const& exing, KinKal::MaterialXingCol const& mxings) const override;
   };
 
   template <class KTRAJ> KinKal::MaterialXingCol const* StrawMaterialUpdater<KTRAJ>::materialXings(EXING const& exing,
@@ -41,10 +40,6 @@ namespace mu2e {
     if(sxc.nsig_ < 0.0) return nullptr;
     sxing->strawMaterial().findXings(sxing->closestApproach().tpData(),sxc.nsig_,buffer);
     return &buffer;
-  }
-
-  template <class KTRAJ> double StrawMaterialUpdater<KTRAJ>::scatterFraction(EXING const& exing, KinKal::MaterialXingCol const&) const {
-    return static_cast<KKSTRAWXING const&>(exing).strawMaterial().wallMaterial().scatterFraction();
   }
 
   namespace Mu2eKinKal {
