@@ -13,7 +13,7 @@ int Pipe.nComponentsInType1 = 10;
 int Pipe.nPipeType2 = 16;  // Bend sections of those pipes
 int Pipe.nComponentsInType2 = 10;
 int Pipe.nPipeType3 = 4; // Crude model of diffusion pumps, RHR diffusion pump set as a different type
-int Pipe.nComponentsInType3 = 1;
+int Pipe.nComponentsInType3 = 2; // external shell and base of pump oil
 int Pipe.nPipeType4 = 1;  //Pump out pipe for  production solenoid
 int Pipe.nComponentsInType4 = 1;
 int Pipe.nPipeType5 = 0; //4 originally replaced by cabling in DetectorSolenoid_v04.txt// Simple model of cable runs behind IFB
@@ -73,7 +73,7 @@ string Pipe.flavorType7 = "straight";
 // Fill material of the type
 string Pipe.fillMaterialType1 = "G10Lite";
 string Pipe.fillMaterialType2 = "G10Lite";
-string Pipe.fillMaterialType3 = "DC704"; // pump oil - crude model, excuse pun
+string Pipe.fillMaterialType3 = "DSVacuum";
 string Pipe.fillMaterialType4 = "PSVacuum";
 string Pipe.fillMaterialType5 = "Electronics";
 string Pipe.fillMaterialType6 = "G4_AIR";
@@ -212,6 +212,7 @@ double Pipe.rInType2Comp9 = 9.464;
 double Pipe.rInType2Comp10 = 9.464;
 
 double Pipe.rInType3Comp1 = 200.0;
+double Pipe.rInType3Comp2 = 0.;
 
 double Pipe.rInType4Comp1 = 298.45; // 11 3/4 inches (see doc-db 59236)
 
@@ -246,6 +247,7 @@ double Pipe.rOutType2Comp9 = 11.115;
 double Pipe.rOutType2Comp10 = 11.115;
 
 double Pipe.rOutType3Comp1 = 260.0;
+double Pipe.rOutType3Comp2 = 200.0;
 
 double Pipe.rOutType4Comp1 = 304.8;
 
@@ -280,6 +282,7 @@ string Pipe.materialType2Comp9   = "G4_Al";
 string Pipe.materialType2Comp10   = "G4_Al";
 
 string Pipe.materialType3Comp1 ="StainlessSteel";
+string Pipe.materialType3Comp2 = "DC704"; // pump oil
 
 string Pipe.materialType4Comp1 = "StainlessSteel316L";
 
@@ -315,6 +318,7 @@ double Pipe.uOffsetType2Comp9  = 0.0;
 double Pipe.uOffsetType2Comp10  = 63.5;
 
 double Pipe.uOffsetType3Comp1 = 0.0;
+double Pipe.uOffsetType3Comp2 = 0.0;
 
 double Pipe.uOffsetType4Comp1 = 0.0;
 
@@ -350,6 +354,7 @@ double Pipe.vOffsetType2Comp9  = 0.0;
 double Pipe.vOffsetType2Comp10  = 0.0;
 
 double Pipe.vOffsetType3Comp1 = 0.0;
+double Pipe.vOffsetType3Comp2 = 19.9; // longitudinal length of the oil: 2500 cm3 / (pi*20cm^2)
 
 double Pipe.vOffsetType4Comp1 = 0.0;
 
