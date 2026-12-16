@@ -38,13 +38,14 @@ ComponentPositions : { # In beam order
         z : 40380.45
     }
     HPGeCrystalEndcapCentre : { # Not referenced by any fcl. Center of the HPGe crystal's
-                                # front face, 5.53 mm (window + air + capsule window) along
-                                # the 45-degree detector axis from the window, which sits at
-                                # x = beam - 40.64 + offsetX_HPGe (-10), z = 40325.3 + 327.4
-                                # (front shielding right copper lining back) + Z_HPGe (50.431)
-        x : -3958.55
+                                # front face, 5.56 mm (window 1.5 + air 4 + capsule Mylar 0.03
+                                # + capsule Al 0.03) along the 45-degree detector axis from
+                                # the window, which sits at x = beam - 40.64 + offsetX_HPGe
+                                # (-10), z = 40325.3 + 327.4 (front shielding right copper
+                                # lining back) + Z_HPGe (50.431)
+        x : -3958.57
         y : 0.0
-        z : 40707.04
+        z : 40707.06
     }
     LaBr : { # LaBr bore center. Not referenced by any fcl.
         x : -3863.36

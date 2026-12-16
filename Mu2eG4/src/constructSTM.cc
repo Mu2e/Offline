@@ -57,6 +57,7 @@
 #include "Geant4/G4Tubs.hh"
 #include "Geant4/G4Box.hh"
 #include "Geant4/G4Sphere.hh"
+#include "Geant4/G4Torus.hh"
 #include "Geant4/G4Trap.hh"
 #include "Geant4/G4Polycone.hh"
 #include "Geant4/G4Cons.hh"
@@ -3399,6 +3400,7 @@ namespace mu2e {
 
      const double Capsule_Wallthick   = pHPGeDetectorParams.Capsule_Wallthick();
      const double Capsule_Windowthick = pHPGeDetectorParams.Capsule_Windowthick();
+     const double Capsule_Mylarthick  = pHPGeDetectorParams.Capsule_Mylarthick();
      const double Capsule_Endthick    = pHPGeDetectorParams.Capsule_Endthick();
      const double Capsule_Walllength  = pHPGeDetectorParams.Capsule_Walllength();
 
@@ -3410,17 +3412,77 @@ namespace mu2e {
      G4RotationMatrix* rotBox = new G4RotationMatrix();
      rotBox->rotateX(90*CLHEP::degree);
 
+     const double HoleBottomR_HPGe = pHPGeDetectorParams.HoleBottomR();
+
+     // Distances along the detector axis from the endcap front, which every
+     // HPGe piece is placed by: a piece at distance d sits at hpgeOnAxis(d).
+     auto hpgeOnAxis = [&](double d) {
+       return STMShieldingRef + G4ThreeVector(-offset_Spot + offsetX_HPGe - d*sqrt(2)/2, offsetY_HPGe, Front_T + Z_HPGe + d*sqrt(2)/2);
+     };
+     // The capsule's front, from outside in: Mylar (Capsule_Mylarthick, 0 in
+     // files without it), then the Al window (Capsule_Windowthick), against
+     // the crystal.
+     const double dCapsuleFront_HPGe  = WindowD_HPGe + AirD_HPGe;
+     const double dCrystalFront_HPGe  = dCapsuleFront_HPGe + Capsule_Mylarthick + Capsule_Windowthick;
+     const double dCrystalBack_HPGe   = dCrystalFront_HPGe + CrystalL_HPGe;
+     const double dHoleCentre_HPGe    = dCrystalBack_HPGe - HoleL_HPGe/2;
+     const double dEndPlateFront_HPGe = WindowD_HPGe + AirD_HPGe + Capsule_Walllength - Capsule_Endthick;
+     const double dCapsuleBack_HPGe   = WindowD_HPGe + AirD_HPGe + Capsule_Walllength;
+
+     // The pin runs on the axis from the capsule's back face to the bottom of
+     // the hole. Its flat tip would touch the hemisphere along the ring where
+     // the hemisphere's radius equals the pin's, sqrt(HoleBottomR^2 - pinR^2)
+     // past the end of the hole's cylinder toward the crystal front; the tip is
+     // pulled back from there by pinTipBuffer so the pin cannot overlap the
+     // crystal. The real pin's end is rounded; the flat tip is a simplification.
+     const double pinTipBuffer = 0.1*CLHEP::mm;
+     const double pinR_HPGe = pHPGeDetectorParams.pinR();
+     const double dPinTip_HPGe = pHPGeDetectorParams.pinBuild() ?
+       dCrystalBack_HPGe - HoleL_HPGe
+       - (std::sqrt(HoleBottomR_HPGe*HoleBottomR_HPGe - pinR_HPGe*pinR_HPGe) - pinTipBuffer) : 0.;
+     const double dPinCentre_HPGe = (dPinTip_HPGe + dCapsuleBack_HPGe)/2;
+     G4Tubs* HPGe_Pin = pHPGeDetectorParams.pinBuild() ?
+       new G4Tubs("HPGe_Pin", 0, pinR_HPGe, (dCapsuleBack_HPGe - dPinTip_HPGe)/2, 0.*CLHEP::degree, 360.*CLHEP::degree) : nullptr;
+
      G4Tubs* HPGe_Hole1 = new G4Tubs  ("HPGe_Hole1", 0, HoleR_HPGe, HoleL_HPGe/2, 360.*CLHEP::degree, 360.*CLHEP::degree);
-     G4Sphere* HPGe_Hole2 = new G4Sphere("HPGe_Hole2", 0, HoleR_HPGe, 0*CLHEP::degree, 180*CLHEP::degree, 0*CLHEP::degree, 180*CLHEP::degree);
+     G4Sphere* HPGe_Hole2 = new G4Sphere("HPGe_Hole2", 0, HoleBottomR_HPGe, 0*CLHEP::degree, 180*CLHEP::degree, 0*CLHEP::degree, 180*CLHEP::degree);
      G4UnionSolid* HPGe_Hole = new G4UnionSolid("HPGe_Hole", HPGe_Hole1, HPGe_Hole2, rotBox, G4ThreeVector(0, 0, -HoleL_HPGe/2));
 
      G4Tubs* HPGe_Crystal = new G4Tubs("HPGe_Crystal", 0, CrystalR_HPGe, CrystalL_HPGe/2, 360.*CLHEP::degree, 360.*CLHEP::degree);
-     G4SubtractionSolid* HPGe_Detector = new G4SubtractionSolid("HPGe_Detector", HPGe_Crystal, HPGe_Hole, 0, G4ThreeVector(0, 0, (CrystalL_HPGe-HoleL_HPGe)/2));
+
+     // The crystal's front outer edge is rounded to radius CrystalEdgeR (0 in
+     // files without it: a square edge). In the crystal's frame the front face
+     // is at z = -CrystalL/2. The rounding is a quarter circle centred at
+     // radius CrystalR - CrystalEdgeR, CrystalEdgeR behind the front face: the
+     // tube of the torus HPGe_CrystalEdgeTorus. HPGe_CrystalEdgeCut is the
+     // ring CrystalR - CrystalEdgeR < r < CrystalR + 1 mm from 1 mm in front of
+     // the front face to the torus's centre plane, less the torus; taking it
+     // from the crystal leaves the rounded edge. The ring overshoots the
+     // crystal by 1 mm radially and in front so no face of the cut lies on a
+     // face of the crystal.
+     const double CrystalEdgeR_HPGe = pHPGeDetectorParams.CrystalEdgeR();
+     const double edgeCutMargin = 1.0*CLHEP::mm;
+     G4Torus* HPGe_CrystalEdgeTorus = nullptr;
+     G4VSolid* HPGe_CrystalBody = HPGe_Crystal;
+     if (CrystalEdgeR_HPGe > 0.) {
+       HPGe_CrystalEdgeTorus = new G4Torus("HPGe_CrystalEdgeTorus", 0, CrystalEdgeR_HPGe, CrystalR_HPGe - CrystalEdgeR_HPGe,
+                                           0.*CLHEP::degree, 360.*CLHEP::degree);
+       G4Tubs* HPGe_CrystalEdgeRing = new G4Tubs("HPGe_CrystalEdgeRing", CrystalR_HPGe - CrystalEdgeR_HPGe, CrystalR_HPGe + edgeCutMargin,
+                                                 (CrystalEdgeR_HPGe + edgeCutMargin)/2, 0.*CLHEP::degree, 360.*CLHEP::degree);
+       // The ring spans z = -CrystalL/2 - margin to -CrystalL/2 + CrystalEdgeR; the
+       // torus's centre plane, -CrystalL/2 + CrystalEdgeR, is (CrystalEdgeR + margin)/2
+       // behind the ring's centre.
+       G4SubtractionSolid* HPGe_CrystalEdgeCut = new G4SubtractionSolid("HPGe_CrystalEdgeCut", HPGe_CrystalEdgeRing, HPGe_CrystalEdgeTorus, 0,
+                                                                        G4ThreeVector(0, 0, (CrystalEdgeR_HPGe + edgeCutMargin)/2));
+       HPGe_CrystalBody = new G4SubtractionSolid("HPGe_CrystalRounded", HPGe_Crystal, HPGe_CrystalEdgeCut, 0,
+                                                 G4ThreeVector(0, 0, -CrystalL_HPGe/2 - edgeCutMargin + (CrystalEdgeR_HPGe + edgeCutMargin)/2));
+     }
+     G4SubtractionSolid* HPGe_Detector = new G4SubtractionSolid("HPGe_Detector", HPGe_CrystalBody, HPGe_Hole, 0, G4ThreeVector(0, 0, (CrystalL_HPGe-HoleL_HPGe)/2));
 
      VolumeInfo fHPGePV;
      fHPGePV.name = "fHPGePV";
      fHPGePV.solid = HPGe_Detector;
-     G4ThreeVector stmHPGeCrystalInParent = STMShieldingRef + G4ThreeVector(-offset_Spot + offsetX_HPGe - (WindowD_HPGe + AirD_HPGe + Capsule_Windowthick + CrystalL_HPGe/2)*sqrt(2)/2, offsetY_HPGe, Front_T +  Z_HPGe + (WindowD_HPGe + AirD_HPGe + Capsule_Windowthick + CrystalL_HPGe/2)*sqrt(2)/2);
+     G4ThreeVector stmHPGeCrystalInParent = hpgeOnAxis(dCrystalFront_HPGe + CrystalL_HPGe/2);
 
      if(pHPGeDetectorParams.build()){
                       finishNesting(fHPGePV,
@@ -3438,10 +3500,15 @@ namespace mu2e {
     }
 
 
+     // The crystal takes out the whole hole; the hole's own volume leaves out
+     // the pin, which is placed beside it.
      VolumeInfo HolePV;
      HolePV.name = "HolePV";
-     HolePV.solid = HPGe_Hole;
-     G4ThreeVector stmHPGeHoleInParent = STMShieldingRef + G4ThreeVector(-offset_Spot + offsetX_HPGe - (WindowD_HPGe + AirD_HPGe + Capsule_Windowthick + CrystalL_HPGe - HoleL_HPGe/2)*sqrt(2)/2, offsetY_HPGe, Front_T + Z_HPGe + (WindowD_HPGe + AirD_HPGe + Capsule_Windowthick + CrystalL_HPGe - HoleL_HPGe/2)*sqrt(2)/2);
+     HolePV.solid = pHPGeDetectorParams.pinBuild() ?
+       static_cast<G4VSolid*>(new G4SubtractionSolid("HPGe_HoleLessPin", HPGe_Hole, HPGe_Pin, 0,
+                                                     G4ThreeVector(0, 0, dPinCentre_HPGe - dHoleCentre_HPGe))) :
+       static_cast<G4VSolid*>(HPGe_Hole);
+     G4ThreeVector stmHPGeHoleInParent = hpgeOnAxis(dHoleCentre_HPGe);
 
      if(pHPGeDetectorParams.build()){
                       finishNesting(HolePV,
@@ -3503,11 +3570,17 @@ namespace mu2e {
     }
 
 
-     G4Tubs* HPGe_Capsule1 = new G4Tubs("HPGe_Capsule1", CrystalR_HPGe, CrystalR_HPGe+Capsule_Wallthick, Capsule_Walllength/2, 360.*CLHEP::degree, 360.*CLHEP::degree);
-     G4Tubs* HPGe_Capsule2 = new G4Tubs("HPGe_Capsule2", 0, CrystalR_HPGe, Capsule_Windowthick/2, 360.*CLHEP::degree, 360.*CLHEP::degree);
-     G4Tubs* HPGe_Capsule3 = new G4Tubs("HPGe_Capsule3", 0, CrystalR_HPGe, Capsule_Endthick/2, 360.*CLHEP::degree, 360.*CLHEP::degree);
+     // The capsule (mount cup) wall's inner radius: the crystal's radius plus
+     // Capsule_RadialGap (0 in files without it, where the wall touches the
+     // crystal). The window, the Mylar and the end plate fill it out to here.
+     const double CapsuleInnerR_HPGe = CrystalR_HPGe + pHPGeDetectorParams.Capsule_RadialGap();
+     G4Tubs* HPGe_Capsule1 = new G4Tubs("HPGe_Capsule1", CapsuleInnerR_HPGe, CapsuleInnerR_HPGe+Capsule_Wallthick, Capsule_Walllength/2, 360.*CLHEP::degree, 360.*CLHEP::degree);
+     G4Tubs* HPGe_Capsule2 = new G4Tubs("HPGe_Capsule2", 0, CapsuleInnerR_HPGe, Capsule_Windowthick/2, 360.*CLHEP::degree, 360.*CLHEP::degree);
+     G4Tubs* HPGe_Capsule3 = new G4Tubs("HPGe_Capsule3", 0, CapsuleInnerR_HPGe, Capsule_Endthick/2, 360.*CLHEP::degree, 360.*CLHEP::degree);
      G4Tubs* HPGe_Capsule4 = new G4Tubs("HPGe_Capsule4", 0, HoleR_HPGe, Capsule_Endthick/2 + 0.001, 360.*CLHEP::degree, 360.*CLHEP::degree);
-     G4UnionSolid* HPGe_Capsule12 = new G4UnionSolid("HPGe_Capsule12", HPGe_Capsule1, HPGe_Capsule2, 0, G4ThreeVector(0, 0, -(Capsule_Walllength - Capsule_Windowthick)/2));
+     // The Al window sits behind the Mylar, which takes the wall's first
+     // Capsule_Mylarthick.
+     G4UnionSolid* HPGe_Capsule12 = new G4UnionSolid("HPGe_Capsule12", HPGe_Capsule1, HPGe_Capsule2, 0, G4ThreeVector(0, 0, -(Capsule_Walllength - Capsule_Windowthick)/2 + Capsule_Mylarthick));
      G4SubtractionSolid* HPGe_Capsule34 = new G4SubtractionSolid("HPGe_Capsule34", HPGe_Capsule3, HPGe_Capsule4, 0, G4ThreeVector(0, 0, 0));
 
      VolumeInfo HPGe_CapsulePV12;
@@ -3547,6 +3620,90 @@ namespace mu2e {
                       forceAuxEdgeVisible,
                       placePV,
                       doSurfaceCheck);
+    }
+
+    // The Mylar layer of the capsule's front window, inside the wall in front
+    // of the Al window.
+    if(pHPGeDetectorParams.build() && Capsule_Mylarthick > 0.){
+      VolumeInfo HPGe_CapsuleMylarPV;
+      HPGe_CapsuleMylarPV.name = "HPGe_CapsuleMylarPV";
+      HPGe_CapsuleMylarPV.solid = new G4Tubs("HPGe_CapsuleMylar", 0, CapsuleInnerR_HPGe, Capsule_Mylarthick/2,
+                                             0.*CLHEP::degree, 360.*CLHEP::degree);
+      finishNesting(HPGe_CapsuleMylarPV,
+                    findMaterialOrThrow(pHPGeDetectorParams.capsuleMylarMaterial()),
+                    rotHPGe,
+                    hpgeOnAxis(dCapsuleFront_HPGe + Capsule_Mylarthick/2),
+                    parentInfo.logical,
+                    0,
+                    STMisVisible,
+                    G4Colour::White(),
+                    STMisSolid,
+                    forceAuxEdgeVisible,
+                    placePV,
+                    doSurfaceCheck);
+    }
+
+    // The capsule's interior: the cavity inside the capsule, radius
+    // CapsuleInnerR from the crystal's front face (the Al window's back) to
+    // the end plate's front face, plus the end plate's hole (radius HoleR)
+    // through to the capsule's back face, less the crystal (its rounded
+    // outside only: the hole is its own volume, HolePV) and the pin. What is
+    // left is the side gap, the corner the rounded front edge leaves and the
+    // space behind the crystal. The plate-hole tube runs from the crystal's
+    // back face so it overlaps the cavity rather than only touching it.
+    if(pHPGeDetectorParams.build() && !pHPGeDetectorParams.capsuleInteriorMaterial().empty()){
+      if (!(dEndPlateFront_HPGe > dCrystalBack_HPGe)) {
+        throw cet::exception("GEOM") << " STM: HPGe crystal reaches the capsule's end plate: crystal back at "
+                                     << dCrystalBack_HPGe << ", end plate front at " << dEndPlateFront_HPGe
+                                     << " mm from the endcap front.\n";
+      }
+      const double dInteriorCentre_HPGe = (dCrystalFront_HPGe + dEndPlateFront_HPGe)/2;
+      G4Tubs* HPGe_InteriorCavity = new G4Tubs("HPGe_InteriorCavity", 0, CapsuleInnerR_HPGe,
+                                               (dEndPlateFront_HPGe - dCrystalFront_HPGe)/2, 0.*CLHEP::degree, 360.*CLHEP::degree);
+      G4Tubs* HPGe_InteriorPlateHole = new G4Tubs("HPGe_InteriorPlateHole", 0, HoleR_HPGe,
+                                                  (dCapsuleBack_HPGe - dCrystalBack_HPGe)/2, 0.*CLHEP::degree, 360.*CLHEP::degree);
+      G4VSolid* HPGe_Interior = new G4UnionSolid("HPGe_InteriorWithPlateHole", HPGe_InteriorCavity, HPGe_InteriorPlateHole, 0,
+                                                 G4ThreeVector(0, 0, (dCrystalBack_HPGe + dCapsuleBack_HPGe)/2 - dInteriorCentre_HPGe));
+      HPGe_Interior = new G4SubtractionSolid("HPGe_InteriorLessCrystal", HPGe_Interior, HPGe_CrystalBody, 0,
+                                             G4ThreeVector(0, 0, dCrystalFront_HPGe + CrystalL_HPGe/2 - dInteriorCentre_HPGe));
+      if (pHPGeDetectorParams.pinBuild()) {
+        HPGe_Interior = new G4SubtractionSolid("HPGe_Interior", HPGe_Interior, HPGe_Pin, 0,
+                                               G4ThreeVector(0, 0, dPinCentre_HPGe - dInteriorCentre_HPGe));
+      }
+
+      VolumeInfo HPGe_InteriorPV;
+      HPGe_InteriorPV.name = "HPGe_InteriorPV";
+      HPGe_InteriorPV.solid = HPGe_Interior;
+      finishNesting(HPGe_InteriorPV,
+                    findMaterialOrThrow(pHPGeDetectorParams.capsuleInteriorMaterial()),
+                    rotHPGe,
+                    hpgeOnAxis(dInteriorCentre_HPGe),
+                    parentInfo.logical,
+                    0,
+                    STMisVisible,
+                    G4Colour::Cyan(),
+                    STMisSolid,
+                    forceAuxEdgeVisible,
+                    placePV,
+                    doSurfaceCheck);
+    }
+
+    if(pHPGeDetectorParams.build() && pHPGeDetectorParams.pinBuild()){
+      VolumeInfo HPGe_PinPV;
+      HPGe_PinPV.name = "HPGe_PinPV";
+      HPGe_PinPV.solid = HPGe_Pin;
+      finishNesting(HPGe_PinPV,
+                    findMaterialOrThrow(pHPGeDetectorParams.pinMaterial()),
+                    rotHPGe,
+                    hpgeOnAxis(dPinCentre_HPGe),
+                    parentInfo.logical,
+                    0,
+                    STMisVisible,
+                    G4Colour::Yellow(),
+                    STMisSolid,
+                    forceAuxEdgeVisible,
+                    placePV,
+                    doSurfaceCheck);
     }
 
 

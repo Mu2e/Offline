@@ -394,15 +394,21 @@ namespace mu2e {
     std::string _HPGewindowMaterial;
     std::string _HPGewallMaterial;
     std::string _HPGecapsuleMaterial;
+    std::string _HPGecapsuleInteriorMaterial;
+    std::string _HPGecapsuleMylarMaterial;
     double _HPGeEndcapR;
     double _HPGeEndcapL;
     double _HPGeCrystalR;
     double _HPGeCrystalL;
+    double _HPGeCrystalEdgeR;
     double _HPGeZ_HPGe;
     double _HPGeHoleR;
     double _HPGeHoleL;
+    double _HPGeHoleBottomR;
+    double _HPGeCapsule_RadialGap;
     double _HPGeCapsule_Wallthick;
     double _HPGeCapsule_Windowthick;
+    double _HPGeCapsule_Mylarthick;
     double _HPGeCapsule_Endthick;
     double _HPGeCapsule_Walllength;
     double _HPGeWindowD;
@@ -410,6 +416,9 @@ namespace mu2e {
     double _HPGeAirD;
     double _HPGeoffsetX_HPGe;
     double _HPGeoffsetY_HPGe;
+    bool   _HPGePinBuild;
+    double _HPGePinR;
+    std::string _HPGePinMaterial;
 
     bool   _LaBrBuild;
     std::string _LaBrcrystalMaterial;

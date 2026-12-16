@@ -177,9 +177,44 @@ double  stm.LaBr.offset_LaBr                       = 0.0;
 // 63.131 put that point 50.431 behind the lining's back. 50.431 keeps
 // the same clearance here; the endcap's most upstream point then sits
 // 50.431 - EndcapR*sqrt(2)/2 = 14.96 mm behind the lining, as in v09.
+//
+// The hole is bored from the crystal's back face: a cylinder of radius
+// HoleR and length HoleL, closed toward the front by a hemisphere of
+// radius HoleBottomR (<= HoleR). The crystal's front outer edge is
+// rounded to radius CrystalEdgeR (datasheet J, nominal 8 mm).
+//
+// The capsule (mount cup) wall's inner radius is CrystalR +
+// Capsule_RadialGap: the cup's inner diameter is the crystal's plus
+// 0.5 mm. The set screws holding the crystal are not modelled. The
+// capsule is evacuated: the hole and the rest of the cavity (the radial
+// gap, the corner the rounded edge leaves, and the space behind the
+// crystal up to the capsule's back face, including the end plate's hole,
+// radius HoleR) are capsuleInteriorMaterial. The space between the
+// capsule and the endcap stays the parent's air.
+//
+// The capsule's front window is 0.03 mm Al / 0.03 mm Mylar per the
+// datasheet. From outside in: Capsule_Mylarthick of Mylar, then
+// Capsule_Windowthick of Al against the crystal (the Al is the electrical
+// contact). The capsule's front is AirD behind the endcap window, so the
+// Mylar puts the crystal Capsule_Mylarthick further back than in v09; the
+// capsule's back face does not move.
+//
+// The brass pogo pin, radius pin.r, runs on the axis from the capsule's
+// back face to the bottom of the hole. Its tip is modelled flat (the real
+// one is rounded) and placed where the hemisphere's radius equals pin.r,
+// sqrt(HoleBottomR^2 - pin.r^2) = 3.86 mm past the end of the hole's
+// cylinder, less 0.1 mm set in constructSTM.cc so it does not touch the
+// crystal. pin.r must be below HoleBottomR.
+//
+// HoleBottomR, CrystalEdgeR, Capsule_RadialGap, capsuleInteriorMaterial,
+// Capsule_Mylarthick, capsule_MylarMaterial and pin.* are new in v11;
+// files without them (v08, v09) keep HoleBottomR = HoleR, a square
+// crystal edge, the capsule wall against the crystal, air in the capsule,
+// an Al-only window and no pin.
 bool    stm.HPGe.build                             = true;
 string  stm.HPGe.crystalMaterial                   = "G4_Ge";
-string  stm.HPGe.holeMaterial                      = "G4_AIR";
+string  stm.HPGe.holeMaterial                      = "G4_Galactic";
+string  stm.HPGe.capsuleInteriorMaterial           = "G4_Galactic";
 string  stm.HPGe.windowMaterial                    = "G4_Al";
 string  stm.HPGe.wallMaterial                      = "G4_Al";
 string  stm.HPGe.capsuleMaterial                   = "G4_Al";
@@ -187,16 +222,24 @@ double  stm.HPGe.EndcapR                           = 50.165;
 double  stm.HPGe.EndcapL                           = 173;
 double  stm.HPGe.CrystalR                          = 36.05;
 double  stm.HPGe.CrystalL                          = 78.5;
+double  stm.HPGe.CrystalEdgeR                      = 8.0;
 double  stm.HPGe.Z_HPGe                            = 50.431; // 63.131 in v09
 double  stm.HPGe.HoleR                             = 5.25;
 double  stm.HPGe.HoleL                             = 64.7;
+double  stm.HPGe.HoleBottomR                       = 5.0;
+double  stm.HPGe.Capsule_RadialGap                 = 0.25;
 double  stm.HPGe.Capsule_Wallthick                 = 0.8;
-double  stm.HPGe.Capsule_Windowthick               = 0.03;
+double  stm.HPGe.Capsule_Windowthick               = 0.03; // Al, against the crystal
+double  stm.HPGe.Capsule_Mylarthick                = 0.03; // in front of the Al
+string  stm.HPGe.capsule_MylarMaterial             = "G4_MYLAR";
 double  stm.HPGe.Capsule_Endthick                  = 3;
 double  stm.HPGe.Capsule_Walllength                = 130;
 double  stm.HPGe.WindowD                           = 1.5;
 double  stm.HPGe.EndcapD                           = 1.5;
 double  stm.HPGe.AirD                              = 4.0;
+bool    stm.HPGe.pin.build                         = true;
+double  stm.HPGe.pin.r                             = 3.175;
+string  stm.HPGe.pin.material                      = "BrassC360";
 double  stm.HPGe.offsetX_HPGe                      = -10;
 double  stm.HPGe.offsetY_HPGe                      = 0;
 
