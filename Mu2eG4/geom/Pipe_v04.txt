@@ -354,7 +354,7 @@ double Pipe.vOffsetType2Comp9  = 0.0;
 double Pipe.vOffsetType2Comp10  = 0.0;
 
 double Pipe.vOffsetType3Comp1 = 0.0;
-double Pipe.vOffsetType3Comp2 = 15.9; // longitudinal length of the oil: 2000 cm3 / (pi*20cm^2)
+double Pipe.vOffsetType3Comp2 = 19.9; // longitudinal length of the oil: 2500 cm3 / (pi*20cm^2)
 
 double Pipe.vOffsetType4Comp1 = 0.0;
 
