@@ -26,6 +26,7 @@ namespace mu2e {
     Float_t fz0() const { return _fz0; }
     // simple functions that can be derived from the data members
     // scalar 'momentum' in units of mm
+    static constexpr double nominalMeVPerMm = 0.3; // trigger momentum scale at nominal tracker field
     float momentum() const { return sqrt(_radius*_radius+_lambda*_lambda); }
     // the following is signed by Pz (pitch = dz/dL)
     float pitch() const { return copysign(1.0,_radius)*_lambda/sqrt(_radius*_radius+_lambda*_lambda); }

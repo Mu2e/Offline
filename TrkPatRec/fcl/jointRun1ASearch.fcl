@@ -1,0 +1,15 @@
+#include "Offline/TrkPatRec/fcl/jointHelixParameters.fcl"
+module_type: JointHelixFinder
+# Winding search and work per cluster
+pruneWindings: true
+frequencies: 11
+qMin: 0.0005  # rad/mm
+qMax: 0.013
+targetMinPitch: 75  # mm/rad
+targetMaxPitch: 2100
+quadSubsets: 12  # four-hit proposals sampled at each tested rate
+SkipImpossibleHitSupport: true  # skip clusters with too few usable hits
+# Competing winding and extra tracks
+ProtectedEnabled: true  # also make the protected seed collection
+ProtectedRequireCalo: true  # require a calorimeter cluster for protected seeds
+ProtectedMaxEDepAvg: 2.5e-3  # maximum average hit energy for protected seeds (MeV)

@@ -8,6 +8,28 @@ cet_make_library(INTERFACE INSTALLED_PATH_BASE Offline
     LIBRARIES INTERFACE
 )
 
+cet_build_plugin(JointHelixFinder art::module
+    REG_SOURCE src/JointHelixFinder_module.cc
+    LIBRARIES REG
+      Offline::BFieldGeom
+      Offline::CalorimeterGeom
+      Offline::GeometryService
+      Offline::Mu2eUtilities
+      Offline::RecoDataProducts
+      Offline::TrackerGeom
+      art::Framework_Core
+      art::Framework_Principal
+      fhiclcpp::types
+      cetlib_except::cetlib_except
+)
+
+cet_build_plugin(MergeTimeClusterHits art::module
+    REG_SOURCE src/MergeTimeClusterHits_module.cc
+    LIBRARIES REG
+      Offline::DataProducts
+      Offline::RecoDataProducts
+)
+
 cet_build_plugin(RobustHelixFinder art::module
     REG_SOURCE src/RobustHelixFinder_module.cc
     LIBRARIES REG

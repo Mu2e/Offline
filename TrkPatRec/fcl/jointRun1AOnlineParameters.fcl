@@ -1,0 +1,4 @@
+#include "Offline/TrkPatRec/fcl/jointRun1ASearch.fcl"
+maxPt: 250
+maxMomentum: 400
+findMultipleHelices: true

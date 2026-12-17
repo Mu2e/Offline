@@ -48,6 +48,8 @@ mainlib = helper.make_mainlib ( [
 
 # Fixme: split into link lists for each module.
 helper.make_plugins( [
+  'KinKal_General',
+  'KinKal_Trajectory',
   mainlib,
   'mu2e_Mu2eUtilities',
   'mu2e_SeedService',

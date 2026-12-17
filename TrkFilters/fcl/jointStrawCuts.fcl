@@ -1,0 +1,9 @@
+# Straw-level helix quality cuts. Include inside a helicity selection's strawCuts table.
+  minCoreHits : 8
+  maxCoreChi2 : 9
+  coreChi2Tolerance : 0.001
+  maxReducedChi2 : 8
+  minHitsWithoutCalo : 0     # a positive value requires a calo match below this hit count
+  caloSigma : 30             # mm
+  maxCaloChi2 : 9
+  maxTimingDeltaQ : -1       # negative disables the flight-time cut

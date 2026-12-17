@@ -1,0 +1,46 @@
+# Run on Run 1A MDC digis with two-track events. No truth products are needed.
+#include "Production/JobConfig/digitize/OnSpillRetrigger.fcl"
+#include "Offline/TrkPatRec/fcl/jointHelixSeed.fcl"
+
+services.DbService.purpose : "Sim_best"
+services.DbService.version : "v2_0"
+services.GeometryService.bFieldFile : "Offline/Mu2eG4/geom/bfgeom_reco_v01.txt"
+services.ProditionsService.alignedTracker.useDb : true
+services.ProditionsService.trackerStatus.Settings.useDb : true
+services.ProditionsService.strawElectronics.useDb : true
+services.ProditionsService.strawElectronics.overrideDbTimeOffsets : true
+
+physics.producers.NewSeeds.ProtectedEnabled : false
+physics.producers.One : {
+  @table::physics.producers.NewSeeds
+  maxSeedsPerCluster : 1
+}
+physics.producers.First : {
+  @table::physics.producers.One
+  findMultipleHelices : false
+}
+physics.producers.Zero : {
+  @table::physics.producers.One
+  maxSeedsPerCluster : 0
+}
+physics.producers.Two : {
+  @table::physics.producers.One
+  modeBank : 1
+  maxSeedsPerCluster : 2
+}
+physics.producers.Strict : {
+  @table::physics.producers.Two
+  viableOutputOnly : true
+  outputMinCoreHits : 12
+}
+physics.analyzers.check : { module_type : JointSeedCheck }
+physics.CheckSeeds : [
+  CaloHitMakerFast, CaloClusterFast, TrigMakeSD, TrigMakeSH, TrigMakePH, TrigFlagPH,
+  TrigTZClusterFinder, TrigCalTimePeakFinder, SharedRawTC, First, Zero, One, Two, Strict
+]
+physics.trigger_paths : [ CheckSeeds ]
+physics.CheckResults : [ check ]
+physics.end_paths : [ CheckResults ]
+end_paths : [ CheckResults ]
+physics.OutputPath : @erase
+outputs : {}
