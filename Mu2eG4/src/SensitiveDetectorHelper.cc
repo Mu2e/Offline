@@ -38,6 +38,7 @@
 #include "Geant4/G4SDManager.hh"
 #include "Geant4/G4Threading.hh"
 
+#include <algorithm>
 #include <map>
 
 using namespace std;
@@ -103,7 +104,18 @@ namespace mu2e {
     //----------------
     std::vector<string> lvlist(conf.sensitiveVolumes());
     for(const auto& name : lvlist) {
-      lvsd_[name] = StepInstance(name);
+      if(lvsd_.find(name) != lvsd_.end()) continue;
+
+      // art does not accept '_' in product instance names, and many volume names contain it
+      string instance(name);
+      instance.erase(std::remove(instance.begin(), instance.end(), '_'), instance.end());
+
+      const vector<string> used(stepInstanceNamesToBeProduced());
+      if(std::find(used.begin(), used.end(), instance) != used.end()) {
+        throw cet::exception("CONFIG")<<"SensitiveDetectorHelper: the output instance name "<<instance
+                                      <<" for the sensitive volume "<<name<<" is already in use\n";
+      }
+      lvsd_[name] = StepInstance(instance);
     }
 
     //----------------
@@ -137,7 +149,7 @@ namespace mu2e {
     art::ServiceHandle<Mu2eG4Helper> helper;
 
     for(auto& iter : lvsd_) {
-      auto sd = new Mu2eG4SensitiveDetector(iter.first, config);
+      auto sd = new Mu2eG4SensitiveDetector(iter.second.stepName, config);
       SDman->AddNewDetector(sd);
       helper->locateVolInfo(iter.first).logical->SetSensitiveDetector(sd);
     }
@@ -227,7 +239,7 @@ namespace mu2e {
       out.clear();
 
       // Copy all input collection with the current instance name
-      const auto rr = inputHits.equal_range(i.first);
+      const auto rr = inputHits.equal_range(i.second.stepName);
       for(auto in = rr.first; in != rr.second; ++in) {
         out.insert(out.end(), in->second->cbegin(), in->second->cend());
       }
