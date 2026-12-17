@@ -10,18 +10,29 @@
 #include "KinKal/Geometry/Annulus.hh"
 #include "Offline/DataProducts/inc/SurfaceId.hh"
 #include <memory>
+#include <optional>
+#include <string>
 namespace mu2e {
   namespace KKGeom {
     class Tracker {
       public:
         using CylPtr = std::shared_ptr<KinKal::Cylinder>;
         using DiskPtr = std::shared_ptr<KinKal::Disk>;
+        // passive support as one cylindrical shell of effective material; elossRms_ is the relative rms of its energy loss from the
+        // material's non-uniformity along z (rings or gaps), added to the straggling
+        struct SupportShell {
+          SurfaceId sid_;
+          CylPtr surface_;
+          std::string material_;
+          double thickness_;
+          double elossRms_;
+        };
 
         // default constructor with nominal geometry
         Tracker(CylPtr outer, CylPtr inner,
-            DiskPtr front, DiskPtr mid, DiskPtr back) :
+            DiskPtr front, DiskPtr mid, DiskPtr back, std::optional<SupportShell> const& support = std::nullopt) :
           outer_(outer), inner_(inner),
-          front_(front), mid_(mid), back_(back) {}
+          front_(front), mid_(mid), back_(back), support_(support) {}
         // accessors
         // return by reference
         auto const& outer() const { return *outer_; }
@@ -34,11 +45,12 @@ namespace mu2e {
         auto const& frontPtr() const { return front_; }
         auto const& middlePtr() const { return mid_; }
         auto const& backPtr() const { return back_; }
+        auto const& support() const { return support_; }
 
       private:
         CylPtr outer_, inner_; // active volume boundary
         DiskPtr front_, mid_, back_; // standard reference planes
-        // TODO: add passive material for manifolds, absorber rings, beams, ...
+        std::optional<SupportShell> support_; // passive support outside the straws
     };
   }
 }

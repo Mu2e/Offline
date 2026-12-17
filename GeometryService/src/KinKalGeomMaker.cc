@@ -5,6 +5,7 @@
 #include "Offline/GeometryService/inc/KinKalGeomMaker.hh"
 #include "Offline/GeometryService/inc/GeometryService.hh"
 #include "Offline/TrackerGeom/inc/Tracker.hh"
+#include "Offline/TrackerGeom/inc/SupportModel.hh"
 #include "Offline/CosmicRayShieldGeom/inc/CosmicRayShield.hh"
 #include "Offline/CosmicRayShieldGeom/inc/CRSScintillatorShield.hh"
 #include "Offline/CosmicRayShieldGeom/inc/CRSScintillatorModule.hh"
@@ -266,8 +267,26 @@ namespace mu2e {
     kkg_->map_.emplace(std::make_pair(SurfaceId(SurfaceIdEnum::TT_Back),std::static_pointer_cast<Surface>(back)));
     kkg_->map_.emplace(std::make_pair(SurfaceId(SurfaceIdEnum::TT_Inner),std::static_pointer_cast<Surface>(inner)));
     kkg_->map_.emplace(std::make_pair(SurfaceId(SurfaceIdEnum::TT_Outer),std::static_pointer_cast<Surface>(outer)));
+    // passive support outside the straws (tracker_v7 rings, plates, electronics, beams) as one effective shell over the stiff-ring z range
+    static constexpr double supportRadius = 765.0; // mm, mass-weighted mean radius of the support
+    static constexpr double supportThickness = 149.0; // mm, straw region edge to TT_Outer; the TrackerSupportMix density assumes it
+    static constexpr double supportElossRms = 0.46; // relative rms of the loss per crossing: the brass rings cover 13% of the length
+    std::optional<KKGeom::Tracker::SupportShell> support;
+    auto const& g4t = *tracker.g4Tracker();
+    auto const& rings = g4t.getSupportStructure().stiffRings();
+    if(g4t.getSupportModel() == SupportModel::detailedv0 && !rings.empty()){
+      double zlo(std::numeric_limits<double>::max()), zhi(-std::numeric_limits<double>::max());
+      for(auto const& ring : rings){
+        double zring = ring.position().z() - g4t.z0();
+        zlo = std::min(zlo,zring - ring.tubsParams().zHalfLength());
+        zhi = std::max(zhi,zring + ring.tubsParams().zHalfLength());
+      }
+      auto cyl = std::make_shared<Cylinder>(VEC3(0.0,0.0,1.0),VEC3(0.0,0.0,0.5*(zlo+zhi)),supportRadius,0.5*(zhi-zlo));
+      support = KKGeom::Tracker::SupportShell{SurfaceId(SurfaceIdEnum::TT_Support),cyl,"TrackerSupportMix",supportThickness,supportElossRms};
+      kkg_->map_.emplace(std::make_pair(SurfaceId(SurfaceIdEnum::TT_Support),std::static_pointer_cast<Surface>(cyl)));
+    }
     // construct the tracker object
-    kkg_->tracker_ = std::make_unique<KKGeom::Tracker>(outer,inner,front,mid,back);
+    kkg_->tracker_ = std::make_unique<KKGeom::Tracker>(outer,inner,front,mid,back,support);
   }
 
   void KinKalGeomMaker::makeDS() {

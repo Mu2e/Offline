@@ -68,6 +68,7 @@ namespace mu2e {
     std::shared_ptr<KinKal::Rectangle> rect_;
     MatEnv::DetMaterial const* mat_ = nullptr;
     double thick_ = 0.0; // material thickness (mm)
+    double elossrms_ = 0.0; // relative rms of the ionization loss from material non-uniformity (see KKShellXing)
     KKGeom::CaloFrontPanelPipes const* pipes_ = nullptr; // calopanel: the thickness depends on where the pipe plane is crossed
     KKGeom::CaloInnerSupport const* support_ = nullptr; // calosupport: the support and the part this target finds
     KKGeom::KKCRVSector const* crvsector_ = nullptr; // crvsector: the material is the fraction of the sector's layers the track crosses

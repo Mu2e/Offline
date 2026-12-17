@@ -457,6 +457,7 @@ Mu2eKinKal : {
     BackToTracker : false
     ToOPA : false
     ToCRV : true
+    ToTrackerSupport : true # the passive tracker support between the straws and TT_Outer (KinKalGeom TT_Support)
     ToCaloD0 : true
     ToCaloD1 : true
     NearMissFraction : 0.1 # record out-of-bounds material crossings with at least this fraction of the position covariance in bounds, as inactive material
