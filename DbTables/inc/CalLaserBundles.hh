@@ -19,19 +19,19 @@ namespace mu2e {
 
     class Row {
     public:
-      Row(CrystalId cryid, uint bundleid, CaloSiPMId pin1id, CaloSiPMId pin2id):
+      Row(CrystalId cryid, uint16_t bundleid, CaloSiPMId pin1id, CaloSiPMId pin2id):
         _cryid(cryid),
         _bundleid(bundleid),
         _pin1id(pin1id),
         _pin2id(pin2id){}
       CrystalId cryid() const { return _cryid;}
-      uint bundleid() const { return _bundleid;}
+      uint16_t bundleid() const { return _bundleid;}
       CaloSiPMId pin1id() const { return _pin1id;}
       CaloSiPMId pin2id() const { return _pin2id;}
 
     private:
       CrystalId _cryid;
-      uint _bundleid;
+      uint16_t _bundleid;
       CaloSiPMId _pin1id;
       CaloSiPMId _pin2id;
     };

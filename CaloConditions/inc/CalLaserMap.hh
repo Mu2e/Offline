@@ -20,7 +20,7 @@ namespace mu2e {
     typedef std::shared_ptr<CalLaserMap> ptr_t;
     typedef std::shared_ptr<const CalLaserMap> cptr_t;
 
-    typedef std::array<uint,CaloConst::_nCrystal> BundleArray;
+    typedef std::array<uint16_t,CaloConst::_nCrystal> BundleArray;
     typedef std::array<CaloSiPMId,CaloConst::_nCrystal> PinArray;
 
     constexpr static const char* cxname = {"CalLaserMap"};
@@ -33,11 +33,11 @@ namespace mu2e {
 
     virtual ~CalLaserMap() = default;
 
-    uint bundleId(CrystalId cryId) const;
+    uint16_t bundleId(CrystalId cryId) const;
     CaloSiPMId pin1Id(CrystalId cryId) const;
     CaloSiPMId pin2Id(CrystalId cryId) const;
 
-    uint bundleId(CaloSiPMId offId) const;
+    uint16_t bundleId(CaloSiPMId offId) const;
     CaloSiPMId pin1Id(CaloSiPMId offId) const;
     CaloSiPMId pin2Id(CaloSiPMId offId) const;
 

@@ -64,7 +64,7 @@ namespace mu2e {
         throw cet::exception("CALLASERMAPMAKER_RANGE") << "CalLaserMapMaker read unsorted cryId" << cid << endl;
       }
 
-      if(bid != CaloConst::_invalidBundle && bid >= CaloConst::_nLaserBundles) {
+      if(bid != CaloConst::_invalid && bid >= CaloConst::_nLaserBundles) {
         throw cet::exception("CALLASERMAPMAKER_RANGE") << "CalLaserMapMaker read invalid bundleId " << bid << endl;
       }
 
@@ -108,7 +108,7 @@ namespace mu2e {
 
     for (auto const& row : clb_p->rows()) {
       CrystalId cid = row.cryid();
-      uint bid = row.bundleid();
+      uint16_t bid = row.bundleid();
       CaloSiPMId p1id = row.pin1id();
       CaloSiPMId p2id = row.pin2id();
 
@@ -116,7 +116,7 @@ namespace mu2e {
         throw cet::exception("CALLASERMAPMAKER_RANGE") << "CalLaserMapMaker found invalid cryId" << cid << endl;
       }
 
-      if(bid != CaloConst::_invalidBundle && bid >= CaloConst::_nLaserBundles) {
+      if(bid != CaloConst::_invalid && bid >= CaloConst::_nLaserBundles) {
         throw cet::exception("CALLASERMAPMAKER_RANGE") << "CalLaserMapMaker found invalid bundleId " << bid << endl;
       }
 

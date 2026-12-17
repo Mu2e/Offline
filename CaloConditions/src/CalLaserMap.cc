@@ -6,7 +6,7 @@ using namespace std;
 namespace mu2e {
 
 
-uint CalLaserMap::bundleId(CrystalId cryId) const {
+uint16_t CalLaserMap::bundleId(CrystalId cryId) const {
   if (!cryId.isValid()) {
     throw cet::exception("CALLASERMAP_RANGE")
         << "CalLaserMap::bundleId invalid input cryId" << cryId << std::endl;
@@ -30,7 +30,7 @@ CaloSiPMId CalLaserMap::pin2Id(CrystalId cryId) const {
   return _cry2Pin2[cryId.id()];
 }
 
-uint CalLaserMap::bundleId(CaloSiPMId offId) const {
+uint16_t CalLaserMap::bundleId(CaloSiPMId offId) const {
   if (!offId.isCrystal()) {
     throw cet::exception("CALLASERMAP_RANGE")
         << "CalLaserMap::bundleId invalid input offId" << offId << std::endl;

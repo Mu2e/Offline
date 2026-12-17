@@ -38,7 +38,6 @@ public:
   constexpr static uint16_t _nChPerDIRAC = 20;
   constexpr static uint16_t _nRawChannel = _nChPerDIRAC * _nDIRAC;
 
-  constexpr static uint16_t _invalidBundle = 99;
   constexpr static uint16_t _invalid = 9999;
 
   // DIRAC ADC sampling period in ns. CaloDigi::t0() is in units of this period (digitizer clock ticks).
