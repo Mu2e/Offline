@@ -123,13 +123,41 @@ int main(int argc, char** argv) {
     // If blob subsystem, dbtables or the trigger summary is specified, we need
     // to fetch configs -- the trigger menu is read out of the TRG config's
     // settings blob, so it costs no query of its own beyond that fetch.
-    bool need_configs = configs || !blob_subsystem.empty() || trigger ||
-                        dbtables || cidtables;
-
+    //
+    // Which configs, and whether the settings blob itself is needed, differs
+    // sharply between these modes, and fetching more than the mode will read
+    // costs seconds per run (21 MB for one run's nine configs).  The branches
+    // below are in the same precedence order as the output branches further
+    // down, so what is fetched always matches what will be printed:
+    //
+    //   -q  cat-3 tables   every subsystem except TRG/Gateway/CFO/DQM
+    //   -e  cat-2 CIDs     TRG only
+    //   -g  trigger menu   TRG only
+    //   -b  blob           the named subsystem only
+    //   -c  config list    all subsystems, but no settings blob at all --
+    //                      printRun/runJson print only subsystem, version and
+    //                      create_time
+    //
+    // -q excludes four subsystems but the query engine can only express one
+    // "ne", so TRG -- by far the largest, 9 MB of the 21 -- is dropped
+    // server-side and the other three (0.65 MB together) are left to
+    // RunInfo::dbTables3's own exclusion list, which stays the authority.
+    ConfigSelect configsel;
+    configsel.fetch =
+        configs || !blob_subsystem.empty() || trigger || dbtables || cidtables;
+    if (dbtables) {
+      configsel.notSubsystem = "TRG";
+    } else if (cidtables || trigger) {
+      configsel.subsystem = "TRG";
+    } else if (!blob_subsystem.empty()) {
+      configsel.subsystem = blob_subsystem;
+    } else if (configs) {
+      configsel.settings = false;
+    }
 
     // Query and print runs
     RunInfo::RunVec runvec =
-        tool.listRuns(runsel, need_configs, transitions, subruns);
+        tool.listRuns(runsel, configsel, transitions, subruns);
 
     // Handle dbtables output: cat-3 DbService table values, collected across all
     // configs of each run by RunInfo::dbTables3.  With -j the merged content is
@@ -288,16 +316,36 @@ int main(int argc, char** argv) {
               break;
             }
 
-            // Replace literal \n with actual newlines
-            size_t pos = 0;
-            while ((pos = settings.find("\\n", pos)) != std::string::npos) {
-              settings.replace(pos, 2, "\n");
-              pos += 1;
+            // Replace literal \n with actual newlines, in one forward pass.
+            // The find/replace loop this used to be was quadratic for the
+            // same reason DbUtil::simplfyQeString's was -- each replacement
+            // shortens the string and memmoves the whole tail -- which cost
+            // 24 s on the 9 MB TRG config. Same left-to-right, non-
+            // overlapping semantics, so the result is unchanged.
+            std::string unescaped;
+            unescaped.reserve(settings.size());
+            for (size_t i = 0; i < settings.size(); ++i) {
+              if (settings[i] == '\\' && i + 1 < settings.size() &&
+                  settings[i + 1] == 'n') {
+                unescaped.push_back('\n');
+                ++i;
+              } else {
+                unescaped.push_back(settings[i]);
+              }
             }
+            settings = std::move(unescaped);
 
             // Simple JSON pretty-printing: add indentation after { [ and newlines
             // after , ; :
+            //
+            // The indent is appended in place rather than through a
+            // std::string(indent,' ') temporary per character, and guarded at
+            // zero: on malformed input with more closing than opening braces
+            // the old form passed a negative int as a size_t and threw
+            // std::length_error. Valid JSON never goes negative, so the guard
+            // cannot change the output of any blob that parses.
             std::string formatted;
+            formatted.reserve(settings.size() + settings.size() / 2);
             int indent = 0;
             bool in_string = false;
             char prev_char = '\0';
@@ -316,7 +364,7 @@ int main(int argc, char** argv) {
                   formatted += c;
                   formatted += '\n';
                   indent += 2;
-                  formatted += std::string(indent, ' ');
+                  formatted.append(indent > 0 ? size_t(indent) : 0, ' ');
                   prev_char = c;
                   continue;
                 }
@@ -324,7 +372,7 @@ int main(int argc, char** argv) {
                 else if (c == '}' || c == ']') {
                   formatted += '\n';
                   indent -= 2;
-                  formatted += std::string(indent, ' ');
+                  formatted.append(indent > 0 ? size_t(indent) : 0, ' ');
                   formatted += c;
                   prev_char = c;
                   continue;
@@ -333,7 +381,7 @@ int main(int argc, char** argv) {
                 else if (c == ',') {
                   formatted += c;
                   formatted += '\n';
-                  formatted += std::string(indent, ' ');
+                  formatted.append(indent > 0 ? size_t(indent) : 0, ' ');
                   prev_char = c;
                   continue;
                 }

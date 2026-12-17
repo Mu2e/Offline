@@ -263,7 +263,12 @@ std::vector<std::string> mu2e::DbUtil::splitCsv(const std::string& line,
     }
   }
 
-  for (auto c : columns) boost::trim(c);  // remove lead and trail whitespace
+  // remove lead and trail whitespace.  By reference: this loop used to take
+  // the column by value, so it trimmed a copy and threw it away, leaving the
+  // columns untrimmed and copying every field for nothing.  No table content
+  // in the conditions database has whitespace-padded fields, so making the
+  // trim real is a no-op there; it only takes effect on hand-edited input.
+  for (auto& c : columns) boost::trim(c);
 
   return columns;
 }
@@ -322,24 +327,45 @@ std::string mu2e::DbUtil::timeString() {
 }
 
 // ****************************************************************
+// Strip the query engine's CSV quoting from one field: trim it, remove one
+// layer of surrounding double quotes, and collapse each doubled quote ("")
+// back to a single one.
+//
+// Written as a single forward pass over the input with one allocation.  The
+// obvious implementation -- std::string::replace in a find() loop -- is
+// quadratic, because collapsing "" to " shrinks the string by a byte and so
+// memmoves the entire remaining tail on every one of them.  That is not a
+// theoretical concern: run 126311's TRK config is 7.3 MB holding 972,790
+// doubled quotes (one per 7.5 bytes), which moved 3.6 TB and took 57 seconds
+// on its own; the nine configs of that run took 75 s to unquote and 0.19 s to
+// then parse as JSON.  The pass below does the same nine in 0.040 s.
 std::string mu2e::DbUtil::simplfyQeString(std::string const& ss) {
-  std::string cc = ss;
-  boost::trim(cc);
-  if (cc.size() <= 1) return cc;
-  if (cc.front() == '"' && cc.back() == '"') {
-    cc = cc.substr(1,cc.size()-2);
-    boost::trim(cc);
+  // trimmed bounds, [b,e] inclusive, found without copying the input
+  constexpr const char* wspace = " \t\n\r";
+  size_t b = ss.find_first_not_of(wspace);
+  if (b == std::string::npos) return std::string();  // all whitespace
+  size_t e = ss.find_last_not_of(wspace);
+  if (e - b + 1 <= 1) return ss.substr(b, e - b + 1);
+
+  // remove one layer of surrounding double quotes, then re-trim inside them
+  if (ss[b] == '"' && ss[e] == '"') {
+    ++b;
+    --e;
+    if (e + 1 <= b) return std::string();  // the quotes were the whole field
+    size_t bb = ss.find_first_not_of(wspace, b);
+    if (bb == std::string::npos || bb > e) return std::string();
+    b = bb;
+    e = ss.find_last_not_of(wspace, e);
   }
-  if (cc.empty()) return cc;
-  std::string from("\"\""),to("\"");
-  size_t start_pos = 0;
-  while ((start_pos = cc.find(from, start_pos)) != std::string::npos) {
-    cc.replace(start_pos, from.length(), to);
-    // Advance start_pos past the replaced substring to avoid infinite loops
-    // if 'to' contains 'from'
-    start_pos += to.length();
+
+  // "" -> ", scanning left to right so pairs never overlap
+  std::string out;
+  out.reserve(e - b + 1);
+  for (size_t i = b; i <= e; ++i) {
+    out.push_back(ss[i]);
+    if (ss[i] == '"' && i + 1 <= e && ss[i + 1] == '"') ++i;
   }
-  return cc;
+  return out;
 }
 
 // ****************************************************************
