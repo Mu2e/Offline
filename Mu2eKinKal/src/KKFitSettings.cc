@@ -35,12 +35,14 @@ namespace mu2e {
       std::vector<BkgANNSHU::Config> bkgannshusettings;
       std::vector<PanelDiagSHU::Config> paneldiagshusettings;
       std::vector<Chi2SHU::Config> chi2shusettings;
+      std::vector<StrawMaterialConfig::SMUConfig> smusettings;
       // specific updaters can be empty, so fetch config data with a default empty vector
       cadshusettings = fitconfig.cadshuConfig().value_or(cadshusettings);
       driftannshusettings = fitconfig.annshuConfig().value_or(driftannshusettings);
       bkgannshusettings = fitconfig.bkgshuConfig().value_or(bkgannshusettings);
       paneldiagshusettings = fitconfig.paneldiagshuConfig().value_or(paneldiagshusettings);
       chi2shusettings = fitconfig.combishuConfig().value_or(chi2shusettings);
+      smusettings = fitconfig.smuConfig().value_or(smusettings);
       // straw material updater must always be here
       auto const& sxusettings = fitconfig.sxuConfig();
       // reference piece strategies, one per meta-iteration; absent keeps every meta-iteration on DOCA
@@ -60,7 +62,7 @@ namespace mu2e {
       auto hitrefs = refpieces(fitconfig.hitRefPiece().value_or(hitrefnames),"HitReferencePiece");
       auto xingrefs = refpieces(fitconfig.xingRefPiece().value_or(xingrefnames),"XingReferencePiece");
       // set the schedule for the meta-iterations
-      unsigned ncadshu(0), nann(0), nbkg(0), ncomb(0), nnone(0), nsxu(0), npdiag(0);
+      unsigned ncadshu(0), nann(0), nbkg(0), ncomb(0), nnone(0), nsxu(0), npdiag(0), nsmu(0);
       for(auto const& misetting : fitconfig.miConfig()) {
         MetaIterConfig miconfig(std::get<0>(misetting));
         miconfig.setHitRefPiece(hitrefs.at(config.schedule_.size()));
@@ -69,6 +71,12 @@ namespace mu2e {
         std::vector<std::string> anames;
         splitLine( std::get<1>(misetting), ":", anames);
         for(auto const& aname : anames) {
+          // track-level straw material updater (see StrawMaterialUpdater.hh): only the configuration is added here,
+          // makeTrackConfig adds the (trajectory-specific) updater
+          if(aname == "StrawMaterialUpdater") {
+            miconfig.addUpdater(std::any(StrawMaterialConfig(smusettings.at(nsmu++))));
+            continue;
+          }
           auto alg = StrawHitUpdaters::algo(aname);
           if(alg == StrawHitUpdaters::CAD) {
             miconfig.addUpdater(std::any(CADSHU(cadshusettings.at(ncadshu++))));
@@ -101,6 +109,8 @@ namespace mu2e {
         throw cet::exception("RECO")<<"mu2e::KKFitSettings: inconsistent number of Bkg StrawHit updaters" <<  std::endl;
       if(chi2shusettings.size() != ncomb)
         throw cet::exception("RECO")<<"mu2e::KKFitSettings: inconsistent number of Combi StrawHit updaters" <<  std::endl;
+      if(smusettings.size() != nsmu)
+        throw cet::exception("RECO")<<"mu2e::KKFitSettings: inconsistent number of StrawMaterialUpdaters" <<  std::endl;
       return config;
     }
   }

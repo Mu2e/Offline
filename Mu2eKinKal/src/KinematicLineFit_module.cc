@@ -48,6 +48,7 @@
 // Mu2eKinKal
 #include "Offline/Mu2eKinKal/inc/KKFit.hh"
 #include "Offline/Mu2eKinKal/inc/KKFitSettings.hh"
+#include "Offline/Mu2eKinKal/inc/StrawMaterialUpdater.hh"
 #include "Offline/KinKalGeom/inc/KKMaterial.hh"
 #include "Offline/Mu2eKinKal/inc/KKStrawHit.hh"
 #include "Offline/Mu2eKinKal/inc/KKBField.hh"
@@ -189,8 +190,8 @@ namespace mu2e {
     sampletbuff_(settings().modSettings().sampleTBuff()),
     sampleinrange_(settings().modSettings().sampleInRange()),
     sampleinbounds_(settings().modSettings().sampleInBounds()),
-    config_(Mu2eKinKal::makeConfig(settings().fitSettings())),
-    exconfig_(Mu2eKinKal::makeConfig(settings().extSettings()))
+    config_(Mu2eKinKal::makeTrackConfig<KTRAJ>(settings().fitSettings())),
+    exconfig_(Mu2eKinKal::makeTrackConfig<KTRAJ>(settings().extSettings()))
     {
       std::string fdir;
       if(settings().fitDirection(fdir))fdir_ = fdir;
