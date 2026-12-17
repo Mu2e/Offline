@@ -4,6 +4,7 @@
 // holds info for one row in the run_info config table
 
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace mu2e {
@@ -23,6 +24,9 @@ class RunConfig {
   void setRunNumber(int run_number) { _run_number = run_number; }
   void setSubsystem(const std::string& subsystem) { _subsystem = subsystem; }
   void setSettings(const std::string& settings) { _settings = settings; }
+  // Overload for the common case of handing over a freshly built blob (up to
+  // ~9 MB for a TRG config), which the copying form above would duplicate.
+  void setSettings(std::string&& settings) { _settings = std::move(settings); }
   void setCreateTime(const std::string& create_time) {
     _create_time = create_time;
   }

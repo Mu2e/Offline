@@ -371,11 +371,13 @@ int mu2e::DbReader::queryCore(std::string& csv, const std::string& select,
   csv = std::move(_result.reply);
   _result.reply.clear();
 
-  // queries return with a line of column titles, remove it
+  // queries return with a line of column titles, remove it.  erase, not
+  // substr: the latter copied the entire reply (21 MB for one run's configs)
+  // just to drop its first line.
   if (_removeHeader) {
     auto firstN = csv.find("\n");
     if (firstN != std::string::npos) {
-      csv = csv.substr(firstN + 1, csv.size() - firstN - 1);
+      csv.erase(0, firstN + 1);
     }
   }
 

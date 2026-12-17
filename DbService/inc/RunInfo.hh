@@ -29,6 +29,13 @@ class RunInfo {
   void setConfigs(const RunConfig::RunConfigVec& configs) {
     _configs = configs;
   }
+  // No RunConfig&& overload here, deliberately.  One would save copying the
+  // multi-MB settings blob a RunConfig can carry, but SWIG cannot tell two
+  // overloads taking the same class type apart and drops the move form with
+  // "Warning 509: ... effectively ignored, as it is shadowed by ..." on every
+  // build of the Python binding.  The copy it avoids is a few milliseconds
+  // out of the ~0.7 s a nine-config run now takes, so the warning costs more
+  // than the overload is worth.
   void addConfig(const RunConfig& config) { _configs.push_back(config); }
 
   // Access to transition records for this run

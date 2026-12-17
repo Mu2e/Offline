@@ -135,7 +135,8 @@ std::string RunTool::flagsJson() {
 }
 
 //**************************************************
-RunInfo::RunVec RunTool::listRuns(const RunSelect& runsel, bool configs,
+RunInfo::RunVec RunTool::listRuns(const RunSelect& runsel,
+                                  const ConfigSelect& configsel,
                                   bool transitions, bool subruns) {
   RunInfo::RunVec runv;
   std::string tcsv, select, table, order;
@@ -255,14 +256,30 @@ RunInfo::RunVec RunTool::listRuns(const RunSelect& runsel, bool configs,
       runRecord.setRunTypeId(run_type_id);
       runInfo.setRunRecord(runRecord);
 
-      // Fetch config records if requested
-      if (configs) {
+      // Fetch config records if requested.  Only the columns and subsystems
+      // the caller asked for -- see ConfigSelect for why that matters.
+      if (configsel.fetch) {
         tcsv.clear();
-        select = "run_number,subsystem,settings,create_time,version";
+        // Column order is fixed here and indexed by position below, so the
+        // two forms differ only in whether settings is present.
+        select = configsel.settings
+                     ? "run_number,subsystem,settings,create_time,version"
+                     : "run_number,subsystem,create_time,version";
+        size_t const isettings = 2;
+        size_t const itime = configsel.settings ? 3 : 2;
+        size_t const iversion = configsel.settings ? 4 : 3;
+        size_t const nfields = configsel.settings ? 5 : 4;
+
         table = "online.config";
         where.clear();
         std::string ww = std::string("run_number:eq:") + std::to_string(run);
         where.emplace_back(ww);
+        if (!configsel.subsystem.empty()) {
+          where.emplace_back("subsystem:eq:" + configsel.subsystem);
+        }
+        if (!configsel.notSubsystem.empty()) {
+          where.emplace_back("subsystem:ne:" + configsel.notSubsystem);
+        }
         order = "subsystem";
         rc = _reader.query(tcsv, select, table, where, order);
         if (rc != 0) {
@@ -275,13 +292,22 @@ RunInfo::RunVec RunTool::listRuns(const RunSelect& runsel, bool configs,
           StringVec crows = splitString(tcsv, "\n", "", "", true, false);
           for (auto const& crow : crows) {
             StringVec cfields = DbUtil::splitCsv(crow, true);
+            if (cfields.size() != nfields) {
+              throw cet::exception("RUNTOOL_CONFIG_PARSE")
+                  << " RunTool::listRuns expected " << nfields
+                  << " config fields, found " << cfields.size() << " for run "
+                  << run << "\n";
+            }
             RunConfig config;
             config.setRunNumber(std::stoi(cfields[0]));
             config.setSubsystem(cfields[1]);
-            std::string json = DbUtil::simplfyQeString(cfields[2]);
-            config.setSettings(json);
-            config.setCreateTime(cfields[3]);
-            config.setVersion(std::stoi(cfields[4]));
+            if (configsel.settings) {
+              // binds RunConfig::setSettings(std::string&&), so the blob --
+              // up to ~9 MB for a TRG config -- is moved in, not copied
+              config.setSettings(DbUtil::simplfyQeString(cfields[isettings]));
+            }
+            config.setCreateTime(cfields[itime]);
+            config.setVersion(std::stoi(cfields[iversion]));
             runInfo.addConfig(config);
           }
         }
