@@ -23,10 +23,9 @@
 #include "Offline/DetectorSolenoidGeom/inc/DetectorSolenoid.hh"
 #include "Offline/StoppingTargetGeom/inc/StoppingTarget.hh"
 #include "Offline/BeamlineGeom/inc/TSdA.hh"
-#include "CLHEP/Vector/ThreeVector.h"
-#include "CLHEP/Vector/TwoVector.h"
-#include "CLHEP/Vector/Rotation.h"
 #include "Offline/GeneralUtilities/inc/OrientationResolver.hh"
+#include "KinKal/Geometry/AxisAlignedBox.hh"
+#include "Math/Rotation3D.h"
 #include "art/Framework/Services/Registry/ServiceHandle.h"
 #include "cetlib_except/exception.h"
 #include <cmath>
@@ -44,6 +43,7 @@ namespace mu2e {
   using KinKal::Frustrum;
   using KinKal::Annulus;
   using KinKal::Rectangle;
+  using KinKal::AxisAlignedBox;
   using CylPtr = std::shared_ptr<KinKal::Cylinder>;
   using DiskPtr = std::shared_ptr<KinKal::Disk>;
   using RecPtr = std::shared_ptr<KinKal::Rectangle>;
@@ -72,7 +72,7 @@ namespace mu2e {
     auto const& calo_det = *(GeomHandle<mu2e::Calorimeter>());
     GeomHandle<DetectorSystem> det;
     auto toDetectorZ = [&det](double zmu2e) {
-      return VEC3(det->toDetector(CLHEP::Hep3Vector(0.0,0.0,zmu2e))).Z();
+      return det->toDetector(VEC3(0.0,0.0,zmu2e)).Z();
     };
 
     // Extract geometry from the first two disks (D0 and D1)
@@ -304,7 +304,7 @@ namespace mu2e {
     auto back= std::make_shared<KinKal::Disk>(outer->backDisk());
     KKGeom::DetectorSolenoid::MaterialCylinderCollection materialCylinders;
     auto toDetectorZ = [&det](double zmu2e) {
-      return VEC3(det->toDetector(CLHEP::Hep3Vector(0.0,0.0,zmu2e))).Z();
+      return det->toDetector(VEC3(0.0,0.0,zmu2e)).Z();
     };
     auto addMaterialCylinder = [this,&materialCylinders,&toDetectorZ](SurfaceId const& sid,
         double rin, double rout, double zcenter, double halfLength, std::string const& material) {
@@ -580,19 +580,19 @@ namespace mu2e {
         int const td = bardet.getThicknessDirection();
         int const ld = bardet.getLengthDirection();
         int const wd = bardet.getWidthDirection();
-        CLHEP::Hep3Vector lo(1.0e30,1.0e30,1.0e30), hi(-1.0e30,-1.0e30,-1.0e30);
+        AxisAlignedBox sheets; // Mu2e coordinates
         for(int im = 0; im < shield.nModules(); ++im){
           auto const& sheet = shield.getModule(im).getAluminumSheet(0);
-          for(int k = 0; k < 3; ++k){
-            lo[k] = std::min(lo[k], sheet.getPosition()[k] - sheet.getHalfLengths().at(k));
-            hi[k] = std::max(hi[k], sheet.getPosition()[k] + sheet.getHalfLengths().at(k));
-          }
+          VEC3 const pos(sheet.getPosition());
+          auto const& half = sheet.getHalfLengths();
+          VEC3 const hvec(half.at(0),half.at(1),half.at(2));
+          sheets.extend(AxisAlignedBox(pos-hvec,pos+hvec));
         }
         std::string const strongBackMaterial = "CRVStrongbackAl";
-        auto const sbcenter = VEC3(det->toDetector(0.5*(lo+hi)));
-        auto const sbplane = std::make_shared<KinKal::Rectangle>(wdir,udir,sbcenter,0.5*(hi[ld]-lo[ld]),0.5*(hi[wd]-lo[wd]));
+        auto const sbcenter = det->toDetector(sheets.center());
+        auto const sbplane = std::make_shared<KinKal::Rectangle>(wdir,udir,sbcenter,sheets.halfLength(ld),sheets.halfLength(wd));
         SurfaceId sbsid(SurfaceIdEnum::CRV_StrongBack, static_cast<int>(kkg_->passiveMaterialPlanes_.size()));
-        kkg_->passiveMaterialPlanes_.emplace_back(sbsid, sbplane, strongBackMaterial, hi[td]-lo[td]);
+        kkg_->passiveMaterialPlanes_.emplace_back(sbsid, sbplane, strongBackMaterial, sheets.high(td)-sheets.low(td));
         kkg_->map_.emplace(std::make_pair(sbsid, std::static_pointer_cast<Surface>(sbplane)));
       }
       sectors.push_back(sector);
@@ -622,7 +622,7 @@ namespace mu2e {
   // (used for the energy-loss/scattering path length). All planes use the broad
   // DS_HatchConcrete SurfaceId; a running index distinguishes the individual planes.
   void KinKalGeomMaker::addConcretePlane(DetectorSystem const& det,
-      int normalAxis, CLHEP::Hep3Vector const& centerMu2e,
+      int normalAxis, VEC3 const& centerMu2e,
       double hw1, double hw2, double halfThickness, std::string const& material) {
     // Build the plane's local frame. The Rectangle ctor takes (normal,udir,center,
     // uHalfLen,vHalfLen) with vdir = normal x udir (right-handed). We pick udir/vdir
@@ -645,7 +645,7 @@ namespace mu2e {
     // for a uniform slab: reproduces the continuous angle-position covariance) while preserving the total
     // crossed material, so energy loss is correct.
     double const invSqrt3 = 1.0/std::sqrt(3.0);
-    auto const center0 = VEC3(det.toDetector(centerMu2e));
+    auto const center0 = det.toDetector(centerMu2e);
     for(int iplane = 0; iplane < 2; ++iplane) {
       double const sign = iplane == 0 ? -1.0 : 1.0;
       auto const center = center0 + (sign*halfThickness*invSqrt3)*norm;
@@ -658,33 +658,22 @@ namespace mu2e {
   }
 
   namespace {
-    // axis-aligned box in Mu2e coordinates
-    struct MuBox {
-      CLHEP::Hep3Vector lo{1.0e30,1.0e30,1.0e30}, hi{-1.0e30,-1.0e30,-1.0e30};
-      bool empty() const { return lo.x() > hi.x(); }
-      void extend(MuBox const& b) { for(int k = 0; k < 3; ++k){ lo[k] = std::min(lo[k],b.lo[k]); hi[k] = std::max(hi[k],b.hi[k]); } }
-      CLHEP::Hep3Vector center() const { return 0.5*(lo+hi); }
-      double half(int k) const { return 0.5*(hi[k]-lo[k]); }
-    };
-    // Mu2e box of a block-local box, placed as in constructExternalShielding (local point p goes to center + R^-1 p)
-    MuBox placeBox(double u0, double u1, double v0, double v1, double w0, double w1,
-        CLHEP::Hep3Vector const& center, CLHEP::HepRotation const& rinv) {
-      MuBox box;
-      for(int icorner = 0; icorner < 8; ++icorner){
-        CLHEP::Hep3Vector const global = center + rinv*CLHEP::Hep3Vector((icorner&1) ? u1 : u0, (icorner&2) ? v1 : v0, (icorner&4) ? w1 : w0);
-        for(int k = 0; k < 3; ++k){ box.lo[k] = std::min(box.lo[k],global[k]); box.hi[k] = std::max(box.hi[k],global[k]); }
-      }
-      return box;
-    }
-    CLHEP::HepRotation inverseRotation(std::string const& orientation) {
-      CLHEP::HepRotation rot(CLHEP::HepRotation::IDENTITY);
+    // rotation from block-local to Mu2e axes, R^-1 of the G4 placement in constructExternalShielding
+    ROOT::Math::Rotation3D inverseRotation(std::string const& orientation) {
+      CLHEP::HepRotation rot(CLHEP::HepRotation::IDENTITY); // OrientationResolver's interface
       OrientationResolver().getRotationFromOrientation(rot,orientation);
-      return rot.inverse();
+      auto const rinv = rot.inverse();
+      return ROOT::Math::Rotation3D(rinv.xx(),rinv.xy(),rinv.xz(),rinv.yx(),rinv.yy(),rinv.yz(),rinv.zx(),rinv.zy(),rinv.zz());
+    }
+    // Mu2e box of a block-local box (local point p goes to center + R^-1 p)
+    AxisAlignedBox placeBox(double u0, double u1, double v0, double v1, double w0, double w1,
+        VEC3 const& center, ROOT::Math::Rotation3D const& rinv) {
+      return AxisAlignedBox(VEC3(u0,v0,w0),VEC3(u1,v1,w1)).transformed(rinv,center);
     }
     // Mu2e cuboids of a block: its U-V outline cut into U strips, extruded along W (no notches, holes or tolerances)
-    std::vector<MuBox> blockCuboids(std::vector<std::vector<double>> const& outline, double halfLength,
-        CLHEP::Hep3Vector const& center, std::string const& orientation) {
-      std::vector<MuBox> boxes;
+    std::vector<AxisAlignedBox> blockCuboids(std::vector<std::vector<double>> const& outline, double halfLength,
+        VEC3 const& center, std::string const& orientation) {
+      std::vector<AxisAlignedBox> boxes;
       size_t const nv = outline.size();
       if(nv < 3) return boxes;
       auto const rinv = inverseRotation(orientation);
@@ -707,9 +696,9 @@ namespace mu2e {
       return boxes;
     }
     // Mu2e envelope of a block, grown by its G4 tolerances (du, dv, dw)
-    MuBox blockEnvelope(std::vector<std::vector<double>> const& outline, double halfLength, std::vector<double> const& tol,
-        CLHEP::Hep3Vector const& center, std::string const& orientation) {
-      if(outline.empty()) return MuBox();
+    AxisAlignedBox blockEnvelope(std::vector<std::vector<double>> const& outline, double halfLength, std::vector<double> const& tol,
+        VEC3 const& center, std::string const& orientation) {
+      if(outline.empty()) return AxisAlignedBox();
       double u0 = 1.0e30, u1 = -1.0e30, v0 = 1.0e30, v1 = -1.0e30;
       for(auto const& uv : outline){ u0 = std::min(u0,uv[0]); u1 = std::max(u1,uv[0]); v0 = std::min(v0,uv[1]); v1 = std::max(v1,uv[1]); }
       double const du = tol.size() > 0 ? tol[0] : 0.0, dv = tol.size() > 1 ? tol[1] : 0.0, dw = tol.size() > 2 ? tol[2] : 0.0;
@@ -732,17 +721,18 @@ namespace mu2e {
     auto const& esdCenters  = esd->getCentersOfBoxes();
     auto const& esdOrients  = esd->getOrientations();
     auto const& esdTols     = esd->getTolerances();
-    struct Block { int type; std::string const* material; std::vector<MuBox> cuboids; MuBox envelope; };
+    struct Block { int type; std::string const* material; std::vector<AxisAlignedBox> cuboids; AxisAlignedBox envelope; };
     std::vector<Block> blocks;
     for(size_t ib = 0; ib < esdTypes.size(); ++ib){
-      Block block{esdTypes[ib],&esdMats[ib],blockCuboids(esdOutlines[ib],esdLengths[ib],esdCenters[ib],esdOrients[ib]),
-        blockEnvelope(esdOutlines[ib],esdLengths[ib],esdTols[ib],esdCenters[ib],esdOrients[ib])};
+      VEC3 const center(esdCenters[ib]);
+      Block block{esdTypes[ib],&esdMats[ib],blockCuboids(esdOutlines[ib],esdLengths[ib],center,esdOrients[ib]),
+        blockEnvelope(esdOutlines[ib],esdLengths[ib],esdTols[ib],center,esdOrients[ib])};
       if(!block.envelope.empty()) blocks.push_back(std::move(block));
     }
     auto hasType = [](std::vector<int> const& types, int t){ return std::find(types.begin(),types.end(),t) != types.end(); };
     // Envelope of the blocks of the given types (and material) passing the selection
     auto envelope = [&](std::vector<int> const& types, std::string const& material, std::function<bool(Block const&)> const& select){
-      MuBox env;
+      AxisAlignedBox env;
       for(auto const& block : blocks)
         if(hasType(types,block.type) && *block.material == material && (!select || select(block))) env.extend(block.envelope);
       return env;
@@ -754,11 +744,11 @@ namespace mu2e {
       return mats;
     };
     // One slab (a Gauss-plane pair) filling a box, normal along 'normalAxis'; in-plane half widths in addConcretePlane order
-    auto addSlab = [&](int normalAxis, MuBox const& box, std::string const& material){
+    auto addSlab = [&](int normalAxis, AxisAlignedBox const& box, std::string const& material){
       if(box.empty()) return;
       int const a1 = (normalAxis == 0) ? 1 : 0;
       int const a2 = (normalAxis == 2) ? 1 : 2;
-      addConcretePlane(*det, normalAxis, box.center(), box.half(a1), box.half(a2), box.half(normalAxis), material);
+      addConcretePlane(*det, normalAxis, box.center(), box.halfLength(a1), box.halfLength(a2), box.halfLength(normalAxis), material);
     };
     // Each row of interlocking blocks is one slab filling the envelope of its blocks.
     // Roof, y-normal: main roof (types 2, 10, 23 over the DS, 29, 30 over the endcap) and upstream row (types 4, 9).
@@ -768,19 +758,19 @@ namespace mu2e {
     for(auto const& mat : materials(mainRoof)){
       auto const env = envelope(mainRoof,mat,nullptr);
       addSlab(1,env,mat);
-      if(!env.empty()) roofBottom = std::min(roofBottom,env.lo.y());
+      if(!env.empty()) roofBottom = std::min(roofBottom,env.low().Y());
     }
     for(auto const& mat : materials(upstreamRoof)) addSlab(1,envelope(upstreamRoof,mat,nullptr),mat);
     // Side walls (type 1), x-normal, one per side of the DS axis (the mean x of the wall blocks)
     std::vector<int> const walls = {1};
-    std::vector<MuBox> wallEnvelopes;
+    std::vector<AxisAlignedBox> wallEnvelopes;
     double xsum = 0.0; int nwall = 0;
-    for(auto const& block : blocks) if(block.type == 1){ xsum += block.envelope.center().x(); ++nwall; }
+    for(auto const& block : blocks) if(block.type == 1){ xsum += block.envelope.center().X(); ++nwall; }
     if(nwall > 0){
       double const xsplit = xsum/nwall;
       for(auto const& mat : materials(walls)){
-        wallEnvelopes.push_back(envelope(walls,mat,[xsplit](Block const& b){ return b.envelope.center().x() > xsplit; }));
-        wallEnvelopes.push_back(envelope(walls,mat,[xsplit](Block const& b){ return b.envelope.center().x() < xsplit; }));
+        wallEnvelopes.push_back(envelope(walls,mat,[xsplit](Block const& b){ return b.envelope.center().X() > xsplit; }));
+        wallEnvelopes.push_back(envelope(walls,mat,[xsplit](Block const& b){ return b.envelope.center().X() < xsplit; }));
         for(auto it = wallEnvelopes.end()-2; it != wallEnvelopes.end(); ++it) addSlab(0,*it,mat);
       }
     }
@@ -788,21 +778,21 @@ namespace mu2e {
     // beyond the side walls (whose last blocks are half thick where the side columns start)
     std::vector<int> const endcap = {27,28};
     for(auto const& mat : materials(endcap)){
-      std::vector<MuBox> strips;
+      std::vector<AxisAlignedBox> strips;
       for(auto const& block : blocks){
         if(!hasType(endcap,block.type) || *block.material != mat) continue;
         for(auto const& cub : block.cuboids){
-          auto same = [&cub](MuBox const& s){ for(int k : {0,2}) if(std::fabs(s.lo[k]-cub.lo[k]) > 1.0 || std::fabs(s.hi[k]-cub.hi[k]) > 1.0) return false; return true; };
+          auto same = [&cub](AxisAlignedBox const& s){ for(int k : {0,2}) if(std::fabs(s.low(k)-cub.low(k)) > 1.0 || std::fabs(s.high(k)-cub.high(k)) > 1.0) return false; return true; };
           auto it = std::find_if(strips.begin(),strips.end(),same);
           if(it == strips.end()) strips.push_back(cub); else it->extend(cub);
         }
       }
       for(auto& strip : strips){
-        strip.hi[1] = std::min(strip.hi[1],roofBottom);
+        strip.setHigh(1,std::min(strip.high(1),roofBottom));
         for(auto const& wall : wallEnvelopes)
-          if(!wall.empty() && strip.lo.x() < wall.hi.x() && wall.lo.x() < strip.hi.x() && strip.lo.y() < wall.hi.y() && wall.lo.y() < strip.hi.y())
-            strip.lo[2] = std::max(strip.lo[2],wall.hi.z());
-        if(strip.hi[1] > strip.lo[1] && strip.hi[2] > strip.lo[2]) addSlab(2,strip,mat);
+          if(!wall.empty() && strip.overlaps(wall,0) && strip.overlaps(wall,1))
+            strip.setLow(2,std::max(strip.low(2),wall.high(2)));
+        if(strip.high(1) > strip.low(1) && strip.high(2) > strip.low(2)) addSlab(2,strip,mat);
       }
     }
 
@@ -819,12 +809,12 @@ namespace mu2e {
     // dsAreaHatchBlock(E): Mu2eHall building solids; the hall rotation (constructHall) maps vertex x to Mu2e z, y to x
     GeomHandle<Mu2eHall> hall;
     auto const& solids = hall->getBldgSolids();
-    auto spanHalf = [](std::vector<CLHEP::Hep2Vector> const& v, bool xaxis) {
+    auto spanHalf = [](auto const& v, bool xaxis) {
       double mn = 1e30, mx = -1e30;
       for(auto const& p : v){ double const c = xaxis ? p.x() : p.y(); mn = std::min(mn,c); mx = std::max(mx,c); }
       return 0.5*(mx - mn);
     };
-    auto mid = [](std::vector<CLHEP::Hep2Vector> const& v, bool xaxis) {
+    auto mid = [](auto const& v, bool xaxis) {
       double mn = 1e30, mx = -1e30;
       for(auto const& p : v){ double const c = xaxis ? p.x() : p.y(); mn = std::min(mn,c); mx = std::max(mx,c); }
       return 0.5*(mn + mx);
@@ -836,7 +826,7 @@ namespace mu2e {
       auto const& verts = solid.getVertices();
       if(verts.empty()) return;
       auto const& off = solid.getOffsetFromMu2eOrigin();
-      CLHEP::Hep3Vector center(off.x() + mid(verts,false), off.y(), off.z() + mid(verts,true));
+      VEC3 const center(off.x() + mid(verts,false), off.y(), off.z() + mid(verts,true));
       addConcretePlane(det, 1, center, spanHalf(verts,false), spanHalf(verts,true),
                        solid.getYhalfThickness(), solid.getMaterial());
     };
