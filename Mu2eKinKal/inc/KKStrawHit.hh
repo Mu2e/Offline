@@ -41,8 +41,8 @@ namespace mu2e {
   using KinKal::DVEC;
   using KinKal::CAHint;
   using RESIDCOL = std::array<Residual,3>; // should be a struct FIXME
-  // unbiased hit information computed numerically, by refitting the track with this hit excluded
-  struct KKStrawHitUnbiased {
+  // metaunbiased hit information, computed by refitting the track (including meta-iterations) with this hit excluded
+  struct KKStrawHitMetaUnbiased {
     KinKal::ClosestApproachData utpdata_; // closest approach to the refit trajectory
     RESIDCOL uresids_; // residuals WRT the refit trajectory
     WireHitState uwhstate_; // hit state re-evaluated against the refit trajectory
@@ -73,7 +73,7 @@ namespace mu2e {
           straw_(rhs.straw()),
           sresponse_(rhs.strawResponse()),
           excluded_(rhs.excluded()),
-          unbiased_(rhs.numericalUnbiased()){
+          metaunbiased_(rhs.metaUnbiased()){
         /**/
       };
       std::shared_ptr< KinKal::Hit<KTRAJ> > clone(CloneContext& context) const override{
@@ -120,16 +120,16 @@ namespace mu2e {
       DriftInfo fillDriftInfo(CA const& ca) const;
       auto const& driftVariance() { return dVar_; }
       auto const& driftVelocity() { return dDdT_; }
-      // exclude this hit from the fit, freezing its state.  Used to compute numerically unbiased residuals
+      // exclude this hit from the fit, freezing its state.  Used to compute metaunbiased residuals
       void setExcluded(bool excluded) { excluded_ = excluded; }
       bool excluded() const { return excluded_; }
-      // numerically unbiased information, if computed
-      auto const& numericalUnbiased() const { return unbiased_; }
-      void setNumericalUnbiased(KKStrawHitUnbiased const& unbiased) { unbiased_ = unbiased; }
+      // metaunbiased information, if computed
+      auto const& metaUnbiased() const { return metaunbiased_; }
+      void setMetaUnbiased(KKStrawHitMetaUnbiased const& metaunbiased) { metaunbiased_ = metaunbiased; }
       // re-run this hit's updaters against the unbiased closest approach, even if the hit is excluded, then refresh
       // the residuals and weight.  For an excluded hit the reference already excludes this hit, so this gives
       // the state (and residuals) evaluated against a fully independent prediction
-      void updateUnbiasedState(MetaIterConfig const& miconfig);
+      void updateMetaUnbiasedState(MetaIterConfig const& miconfig);
     private:
       BFieldMap const& bfield_; // drift calculation requires the BField for ExB effects
       WireHitState whstate_; // current state
@@ -146,7 +146,7 @@ namespace mu2e {
       Straw const& straw_; // reference to straw of this hit
       StrawResponse const& sresponse_; // straw calibration information
       bool excluded_ = false; // if true, this hit is excluded from the fit and its state is frozen
-      std::optional<KKStrawHitUnbiased> unbiased_; // numerically unbiased information
+      std::optional<KKStrawHitMetaUnbiased> metaunbiased_; // metaunbiased information
       // utility functions
       void updateWHS(MetaIterConfig const& miconfig);
       // clone support
@@ -244,7 +244,7 @@ namespace mu2e {
     this->updateWeight(miconfig); // this uses temperature from miconfig
   }
 
-  template <class KTRAJ> void KKStrawHit<KTRAJ>::updateUnbiasedState(MetaIterConfig const& miconfig) {
+  template <class KTRAJ> void KKStrawHit<KTRAJ>::updateMetaUnbiasedState(MetaIterConfig const& miconfig) {
     updateWHS(miconfig);
     setResiduals(whstate_, resids_);
     this->updateWeight(miconfig);
