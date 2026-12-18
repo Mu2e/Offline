@@ -1,5 +1,5 @@
-#ifndef CaloConditions_CalSimParamsConfig_hh
-#define CaloConditions_CalSimParamsConfig_hh
+#ifndef CaloConfig_CalSimParamsConfig_hh
+#define CaloConfig_CalSimParamsConfig_hh
 //
 // Initialize CaloSimCrystalConfig from fcl
 //

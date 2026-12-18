@@ -2309,9 +2309,11 @@ namespace mu2e {
 
         Tube const & psVacuumParams  = GeomHandle<PSVacuum>()->vacuum();
 
-        pbarTS1InPos = ts.getTSVacuum<StraightSection>(TransportSolenoid::TSRegion::TS1)->getGlobal();
-        pbarTS1InPos.setZ( pbarTS1InPos.z() - ts.getTSVacuum<StraightSection>(TransportSolenoid::TSRegion::TS1)->getHalfLength() - pbarTS1InHalfLength + pbarTS1InOffset);
+        StraightSection   const *strsec = ts.getTSVacuum<StraightSection>(TransportSolenoid::TSRegion::TS1);
+        pbarTS1InPos = strsec->getGlobal();
+        pbarTS1InPos.setZ( pbarTS1InPos.z() - strsec->getHalfLength() - pbarTS1InHalfLength + pbarTS1InOffset);
         motherVolume = _helper->locateVolInfo("PSVacuum");
+
         G4ThreeVector psVacuumOriginInMu2e = psVacuumParams.originInMu2e();
         pbarTS1InPos = pbarTS1InPos - psVacuumOriginInMu2e;
 
@@ -2929,7 +2931,7 @@ namespace mu2e {
         innerInRadii[2],
         torsec->rOut()};
       addThermalShieldTorusSection(config, useAsParent, innerInRadii, innerOutRadii, torusInParams,
-                                   thermalShieldMLIMaterial, thermalShieldMidMaterial,
+                                   thermalShieldMLIMaterial, thermalShieldMidMaterial, torsec,
                                    torsec->getGlobal()-useAsParent.centerInMu2e(), "TS"+region+"Inner");
 
       torsec = ts.getTSThermalShield<TorusSection>(TSRegion,tsrad::OUT );
@@ -2941,7 +2943,7 @@ namespace mu2e {
         outerInRadii[2],
         torsec->rOut()};
       addThermalShieldTorusSection(config, useAsParent, outerInRadii, outerOutRadii, torusOutParams,
-                                   thermalShieldMLIMaterial, thermalShieldMidMaterial,
+                                   thermalShieldMLIMaterial, thermalShieldMidMaterial, torsec,
                                    torsec->getGlobal()-useAsParent.centerInMu2e(), "TS"+region+"Outer");
     }
   } //end addThermalShield
@@ -3028,6 +3030,7 @@ namespace mu2e {
   void addThermalShieldTorusSection( SimpleConfig const & config, VolumeInfo const& useAsParent, std::vector<double> innerRadii,
                                      std::vector<double> outerRadii, std::vector<double> torusParams,
                                      G4Material* thermalShieldMLIMaterial, G4Material* thermalShieldMidMaterial,
+                                     TorusSection *torsec,
                                      CLHEP::Hep3Vector const& origin, std::string name) {
     unsigned nRadii = 3; //number expected
     if(innerRadii.size() != nRadii || outerRadii.size() != nRadii)
@@ -3070,12 +3073,22 @@ namespace mu2e {
 
         G4VSolid *tssolid= new G4Torus( "TS2OuterFull",innerRadii[index], outerRadii[index], torusParams[0], torusParams[1], torusParams[2]);
         CLHEP::Hep3Vector pos( origin+useAsParent.centerInWorld);
+
+        CLHEP::HepRotation motherRot;
+        if ( torsec && torsec->getRotation() ) {
+          motherRot = *(torsec->getRotation());
+        }
+
+        CLHEP::HepRotation beamRot = turn ? (*turn) : CLHEP::HepRotation();
+        auto* rotRel = new G4RotationMatrix( beamRot * motherRot.inverse() );
+        G4ThreeVector transRel = motherRot * (place - pos);
+
         G4SubtractionSolid* aSolid =
-          new G4SubtractionSolid ( "TS2OuterFull",
+          new G4SubtractionSolid ( name + names[index],
                                    tssolid,
                                    beamPassTub,
-                                   turn,
-                                   place-pos);
+                                   rotRel,
+                                   transRel);
         VolumeInfo tss(name+names[index],
                        origin,
                        useAsParent.centerInWorld);

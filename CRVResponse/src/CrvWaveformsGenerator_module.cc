@@ -53,13 +53,14 @@ namespace mu2e
       fhicl::Atom<double> digitizationEnd{Name("digitizationEnd"), Comment("end of digitization after DAQ event window start")}; //1500ns (1700ns...1725ns after POT)
       fhicl::Atom<art::InputTag> eventWindowMarkerTag{Name("eventWindowMarkerTag"), Comment("EventWindowMarker producer"),"EWMProducer" };
       fhicl::Atom<art::InputTag> protonBunchTimeMCTag{Name("protonBunchTimeMCTag"), Comment("ProtonBunchTimeMC producer"),"EWMProducer" };
-      fhicl::Atom<double> minVoltage{Name("minVoltage")};                       //0.022V (corresponds to 3.5PE)
+      fhicl::Atom<double> minVoltage{Name("minVoltage")};                       //0.031V (corresponds to 5.5PE)
       fhicl::Atom<double> noise{Name("noise")};                                 //4.0e-4V
       fhicl::Atom<bool>   useTimeOffsetDB{Name("useTimeOffsetDB")};             //false, will be applied at reco
       fhicl::Atom<double> timeOffsetScale{Name("timeOffsetScale")};             //1.0ns (scale factor applied to the database values)
-      fhicl::Atom<double> singlePEWaveformMaxTime{Name("singlePEWaveformMaxTime")};        //100ns
-      fhicl::Atom<double> singlePEWaveformPrecision{Name("singlePEWaveformPrecision")};    //1.0 ns
-      fhicl::Atom<double> singlePEWaveformStretchFactor{Name("singlePEWaveformStretchFactor")};    //1.047
+      fhicl::Atom<double> singlePEWaveformEndTime{Name("singlePEWaveformEndTime")};        //4000ns due to the long undershoot
+      fhicl::Atom<double> singlePEWaveformPrecision{Name("singlePEWaveformPrecision")};    //0.5 ns
+      fhicl::Atom<double> singlePEWaveformStretchFactor{Name("singlePEWaveformStretchFactor")}; //0.983
+      fhicl::Atom<double> singlePEWaveformScaleFactor{Name("singlePEWaveformScaleFactor")};     //1.139
       fhicl::Atom<double> singlePEReferenceCharge{Name("singlePEReferenceCharge")}; //2.652e-13 C (the charge which was used to generate the above 1PE waveform)
 
       fhicl::Atom<int> numberSamplesZS{Name("numberSamplesZS")}; //12
@@ -86,7 +87,7 @@ namespace mu2e
     double                              _noise;
     bool                                _useTimeOffsetDB;
     double                              _timeOffsetScale;
-    double                              _singlePEWaveformMaxTime;
+    double                              _singlePEWaveformEndTime;
 
     int                                 _numberSamplesZS;
     int                                 _numberSamplesNZS;
@@ -109,6 +110,7 @@ namespace mu2e
 
     void FindChargeClusters(const std::vector<CrvSiPMCharges::SingleCharge> &singleCharges,
                             std::vector<ChargeCluster> &chargeClusters, double timeOffset);
+    size_t MaxChargesWithinTimeWindow(const ChargeCluster &chargeCluster, double timeWindow);
     bool SingleWaveformStart(std::vector<double> &fullWaveform, size_t i);
   };
 
@@ -124,7 +126,7 @@ namespace mu2e
     _noise(conf().noise()),
     _useTimeOffsetDB(conf().useTimeOffsetDB()),
     _timeOffsetScale(conf().timeOffsetScale()),
-    _singlePEWaveformMaxTime(conf().singlePEWaveformMaxTime()),
+    _singlePEWaveformEndTime(conf().singlePEWaveformEndTime()),
     _numberSamplesZS(conf().numberSamplesZS()),
     _numberSamplesNZS(conf().numberSamplesNZS()),
     _simulateNZS(conf().simulateNZS()),
@@ -135,12 +137,13 @@ namespace mu2e
   {
     double singlePEWaveformPrecision(conf().singlePEWaveformPrecision());
     double singlePEWaveformStretchFactor(conf().singlePEWaveformStretchFactor());
+    double singlePEWaveformScaleFactor(conf().singlePEWaveformScaleFactor());
     double singlePEReferenceCharge(conf().singlePEReferenceCharge());
     ConfigFileLookupPolicy configFile;
     _singlePEWaveformFileName = configFile(_singlePEWaveformFileName);
     _makeCrvWaveforms = boost::shared_ptr<mu2eCrv::MakeCrvWaveforms>(new mu2eCrv::MakeCrvWaveforms());
     _makeCrvWaveforms->LoadSinglePEWaveform(_singlePEWaveformFileName, singlePEWaveformPrecision, singlePEWaveformStretchFactor,
-                                            _singlePEWaveformMaxTime, singlePEReferenceCharge);
+                                            singlePEWaveformScaleFactor,_singlePEWaveformEndTime, singlePEReferenceCharge);
     produces<CrvDigiMCCollection>();
     if(_simulateNZS) produces<CrvDigiMCCollection>("NZS");
   }
@@ -231,14 +234,34 @@ namespace mu2e
         //if the number of charges in this cluster cannot achieve the minimum voltage, skip this cluster
         if(thisChargeCluster.size()*_makeCrvWaveforms->GetSinglePEMaxVoltage()<_minVoltage) continue;
 
+        //closer look at the cluster:
+        //check if there is at least some charges close together (e.g. within the range of the positive part of a single PE waveform)
+        //to create a maximum voltage that reaches the _minVoltage (usually 31mV for 5.5PEs).
+        //if there isn't such a group, no waveform would ever reach this _minVoltage.
+        //their undershoots would only make it worse for the other charges within the same cluster
+        //and won't affect other clusters, since they are at least one single PE waveform apart.
+        if(MaxChargesWithinTimeWindow(thisChargeCluster,_makeCrvWaveforms->GetUndershootStartTime())*
+           _makeCrvWaveforms->GetSinglePEMaxVoltage()<_minVoltage) continue;
+
         //find the TDC time when the first charge occurs (adjusted for this FEB)
         double firstChargeTime=thisChargeCluster.front().first;
-        firstChargeTime-=1.0*CRVDigitizationPeriod;  //start somewhere before the first charge
+        firstChargeTime-=3.0*CRVDigitizationPeriod;  //start somewhere before the first charge
+                                                     //FEB starts waveforms 2 samples before the trigger (i.e. reaching the threshold)
         double TDCstartTime=ceil((firstChargeTime-TDC0time)/CRVDigitizationPeriod) * CRVDigitizationPeriod + TDC0time;
 
         //first create the full waveform
         std::vector<double> fullWaveform;
-        _makeCrvWaveforms->MakeWaveform(thisChargeCluster, fullWaveform, TDCstartTime, CRVDigitizationPeriod);
+
+        //only need to form waveforms that can create digis that can reach _minVoltage.
+        //after the time of the last charge of the cluster, there will only be
+        //one additional time period (=the length of the positive part of the single PE waveform) that will stay above 0.
+        //afterwards, the long undershoot starts, that cannot create digis anymore.
+        //so we end the waveform after an additional full digi length (=_numberSamplesZS=12 samples) plus 4 additional samples.
+        //-the last digi can start 2 points after the last point above _minVoltage as defined in SingleWaveformStart(),
+        //-4 additional samples are added instead of 2 samples to account for rounding effects.
+        double lastChargeTime=thisChargeCluster.back().first;  //charges are time-ordered
+        double endTime=lastChargeTime+_makeCrvWaveforms->GetUndershootStartTime()+(_numberSamplesZS+4)*CRVDigitizationPeriod;
+        _makeCrvWaveforms->MakeWaveform(thisChargeCluster, fullWaveform, TDCstartTime, CRVDigitizationPeriod, endTime);
         _makeCrvWaveforms->AddElectronicNoise(fullWaveform, _noise, _randGaussQ);
 
         //break the waveform apart into short pieces (_numberSampleZS) and apply the zero suppression
@@ -268,7 +291,7 @@ namespace mu2e
             std::map<art::Ptr<SimParticle>, int> simparticles;
             for(size_t j=0; j<singleCharges.size(); ++j)
             {
-              if(singleCharges[j]._time+timeOffset>=digiStartTime-_singlePEWaveformMaxTime &&
+              if(singleCharges[j]._time+timeOffset>=digiStartTime-_makeCrvWaveforms->GetUndershootStartTime() &&  //approximate width of a pulse
                  singleCharges[j]._time+timeOffset<=digiStartTime+_numberSamplesZS*CRVDigitizationPeriod)
               {
                 steps.insert(singleCharges[j]._step);
@@ -311,7 +334,7 @@ namespace mu2e
         ChargeCluster chargeClusterNZS;
         for(size_t iCharge=0; iCharge<singleCharges.size(); ++iCharge)
         {
-          if(singleCharges[iCharge]._time+timeOffset>=TDC0time-_singlePEWaveformMaxTime &&
+          if(singleCharges[iCharge]._time+timeOffset>=TDC0time-_singlePEWaveformEndTime &&
              singleCharges[iCharge]._time+timeOffset<=TDC0time+CRVDigitizationPeriod*_numberSamplesNZS)
           {
             chargeClusterNZS.emplace_back(singleCharges[iCharge]._time+timeOffset,singleCharges[iCharge]._charge);
@@ -354,7 +377,7 @@ namespace mu2e
       }
       else
       {
-        if(timeTmp-chargeClusters.back().back().first>_singlePEWaveformMaxTime+nDigiPeriods*CRVDigitizationPeriod)
+        if(timeTmp-chargeClusters.back().back().first>_singlePEWaveformEndTime+nDigiPeriods*CRVDigitizationPeriod)
         //if the difference b/w the time of the next charge and the time of the last charge
         //is greater than a full single PE waveform plus four additional digitization periods
         //-->start a new charge cluster
@@ -365,6 +388,23 @@ namespace mu2e
       }
       chargeClusters.back().emplace_back(timeTmp,timesAndCharges[i]._charge);
     }
+  }
+
+  //largest number of charges within any time interval of the given length.
+  //it assumes all charges are 1PE, but some charges can be fractions of 1PE, if a SiPM pixel wasn't fully recharged.
+  //this can potentially result in a slight overestimation, which is ok for this purpose here.
+  //charges are time-ordered in the cluster.
+  size_t CrvWaveformsGenerator::MaxChargesWithinTimeWindow(const ChargeCluster &chargeCluster, double timeWindow)
+  {
+    size_t maxCharges=0;
+    for(size_t first=0, last=0; last<chargeCluster.size(); ++last) //advance the end of the time interval
+    {
+      while(chargeCluster[last].first-chargeCluster[first].first>timeWindow) ++first;  //advance start of the time interval,
+                                                                                       //if the time window grows beyond the given timeWindow
+      maxCharges=std::max(maxCharges,last-first+1);  //number of charges between last and first charge (=the charges of the current time interval)
+                                                     //is simply last-first+1
+    }
+    return maxCharges;
   }
 
   bool CrvWaveformsGenerator::SingleWaveformStart(std::vector<double> &fullWaveform, size_t i)

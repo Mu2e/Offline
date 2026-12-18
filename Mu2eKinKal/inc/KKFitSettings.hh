@@ -8,6 +8,8 @@
 #include "fhiclcpp/types/Sequence.h"
 #include "fhiclcpp/types/OptionalSequence.h"
 #include "fhiclcpp/types/Tuple.h"
+#include "fhiclcpp/types/Table.h"
+#include "fhiclcpp/types/OptionalTable.h"
 #include "KinKal/Fit/Config.hh"
 #include "canvas/Utilities/InputTag.h"
 #include "KinKal/Fit/MetaIterConfig.hh"
@@ -19,6 +21,7 @@
 #include "Offline/Mu2eKinKal/inc/Chi2SHU.hh"
 #include "Offline/Mu2eKinKal/inc/PanelDiagSHU.hh"
 #include "Offline/Mu2eKinKal/inc/StrawXingUpdater.hh"
+#include "Offline/Mu2eKinKal/inc/StrawMaterialConfig.hh"
 namespace mu2e {
   namespace Mu2eKinKal{
     using fhicl::Name;
@@ -40,7 +43,7 @@ namespace mu2e {
       fhicl::OptionalAtom<double> domainMargin { Name("DomainMargin"), Comment("Maximum time a BField domain may extend beyond the active range (ns, >= 0); absent leaves domains unconfined") };
       // Updater settings
       using MetaIterationSettings = fhicl::Sequence<fhicl::Tuple<float,std::string>>;
-      MetaIterationSettings miConfig { Name("MetaIterationSettings"), Comment("Temperature (dimensionless), StrawHitUpdater algorithm") };
+      MetaIterationSettings miConfig { Name("MetaIterationSettings"), Comment("Temperature (dimensionless), StrawHitUpdater algorithms and StrawMaterialUpdater, separated by ':'") };
       fhicl::OptionalSequence<std::string> hitRefPiece { Name("HitReferencePiece"), Comment("Per meta-iteration reference piece strategy for hits, DOCA or TOCA; one entry per MetaIterationSettings entry, absent = all DOCA") };
       fhicl::OptionalSequence<std::string> xingRefPiece { Name("XingReferencePiece"), Comment("Per meta-iteration reference piece strategy for material crossings, DOCA or TOCA; one entry per MetaIterationSettings entry, absent = all DOCA") };
       using CADSHUSettings = fhicl::OptionalSequence<fhicl::Tuple<float,float,float,float,std::string,std::string,std::string,int>>;
@@ -51,10 +54,12 @@ namespace mu2e {
       BkgANNSHUSettings bkgshuConfig{ Name("BkgANNSHUSettings"), Comment(BkgANNSHU::configDescription()) };
       using Chi2SHUSettings = fhicl::OptionalSequence<fhicl::Tuple<unsigned,float,float,float,std::string,std::string,std::string,std::string,int>>;
       Chi2SHUSettings combishuConfig{ Name("Chi2SHUSettings"), Comment(Chi2SHU::configDescription()) };
-      using PanelDiagSHUSettings = fhicl::OptionalSequence<fhicl::Tuple<std::string,std::string,int>>;
+      using PanelDiagSHUSettings = fhicl::OptionalSequence<fhicl::Tuple<fhicl::Sequence<fhicl::Tuple<std::string,std::string>>,int>>;
       PanelDiagSHUSettings paneldiagshuConfig{ Name("PanelDiagSHUSettings"), Comment(PanelDiagSHU::configDescription()) };
       using StrawXingUpdaterSettings = fhicl::Sequence<fhicl::Tuple<float,float,bool,int>>;
       StrawXingUpdaterSettings sxuConfig{ Name("StrawXingUpdaterSettings"), Comment(StrawXingUpdater::configDescription()) };
+      using StrawMaterialUpdaterSettings = fhicl::OptionalSequence<fhicl::Tuple<float,float,unsigned,int>>;
+      StrawMaterialUpdaterSettings smuConfig{ Name("StrawMaterialUpdaterSettings"), Comment("Track-level straw material corrections, one entry per 'StrawMaterialUpdater' in MetaIterationSettings: " + StrawMaterialConfig::configDescription()) };
     };
     // function to convert fhicl configuration to KinKal Config object
     KinKal::Config makeConfig(KinKalConfig const& fconfig);

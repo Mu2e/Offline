@@ -1,3 +1,8 @@
+#This fcl file produces the dark counts (no other types of hits) for the SiPMs in the extracted geometry.
+#It runs the full simulation chain followed by reco/calibration steps which are the same that are used for real data.
+#It requires no input file. Run it e.g. as
+#mu2e -c Offline/CRVResponse/test/darkcounts.fcl -n 100000
+
 #include "Offline/fcl/standardServices.fcl"
 #include "Production/JobConfig/common/prolog.fcl"
 #include "Production/JobConfig/primary/prolog.fcl"
@@ -14,20 +19,27 @@ source :
 {
   module_type : EmptyEvent
   maxEvents : @nil
-  firstRun  : 1200
+  firstRun  : 1400
 }
 
-physics: {
-
-  producers : {
+physics:
+{
+  producers :
+  {
     @table::CommonMC.DigiProducers
     @table::Common.producers
     @table::Primary.producers
     @table::CrvDAQPackage.producers
+    CrvRecoPulses: @local::CrvRecoPulses
+  }
+  analyzers:
+  {
+    CrvCalibration: @local::CrvCalibration
   }
 
-  TriggerPath :  [ @sequence::CommonMC.DigiSim, @sequence::CrvDAQPackage.CrvDAQSequence]
-  EndPath : [ Output ]
+  TriggerPath :  [ @sequence::CommonMC.DigiSim, @sequence::CrvDAQPackage.CrvDAQSequence, CrvRecoPulses]
+  #EndPath : [ Output, CrvCalibration ]
+  EndPath : [ CrvCalibration ]
   trigger_paths : [ TriggerPath ]
   end_paths : [ EndPath ]
 }
@@ -41,20 +53,43 @@ outputs:
   }
 }
 
+#include "Offline/CRVResponse/fcl/epilog_extracted.fcl"
 
-physics.producers.EWMProducer.SpillType : 1 #onspill
-physics.producers.CrvPhotons.crvStepModuleLabels    : [] #no input steps
-physics.producers.CrvPhotons.crvStepProcessNames    : []
-physics.producers.CrvPhotons.simulateNZS : true
-physics.producers.CrvSiPMCharges.simulateNZS : true
-physics.producers.CrvWaveforms.simulateNZS : true
-physics.producers.CrvWaveforms.prescalingFactorNZS : 1  #to avoid generating events without NZS data (actual prescaling factor is 10)
-physics.producers.CrvDigi.simulateNZS : true
+services.GeometryService.inputFile                             : "Offline/Mu2eG4/geom/geom_common_extracted.txt"
+physics.producers.EWMProducer.SpillType                        : 1 #onspill
+physics.producers.CrvPhotons.crvStepModuleLabels               : [] #no input steps
+physics.producers.CrvPhotons.crvStepProcessNames               : []
+physics.producers.CrvWaveforms.minVoltage                      : 0.00196  //1.96mV (corresponds to 4.5 ADC counts - reproducing real calibration runs)
+physics.producers.CrvRecoPulses.minPedestalDifference          : -10000.0 //ignore pedestal DB value
+physics.producers.CrvRecoPulses.maxPedestalDifference          :  10000.0 //ignore pedestal DB value
+physics.producers.CrvRecoPulses.minAdjustedPedestalDifference  : -10000.0
+physics.producers.CrvRecoPulses.maxAdjustedPedestalDifference  :  10000.0
+physics.producers.CrvRecoPulses.maxPulseLength                 : 12       //only use single hit pulses for dark count calibration
+physics.producers.CrvRecoPulses.pedestalAdjustment             :  true    //precision pedestal adjustment for dark count calibration
+physics.producers.CrvRecoPulses.pedestalUndershootThreshold    :  10000.0 //forces it to use the adjusted precision pedestal instead of the simple undershoot adjustment
+physics.producers.CrvRecoPulses.minADCdifference               :  7.0     //minimum ADC difference above pedestal to be considered for reconstruction
+physics.producers.CrvRecoPulses.defaultBeta                    : 10.0
+physics.producers.CrvRecoPulses.ignoreChannels                 :  false
+#physics.producers.CrvRecoPulses.pedestalAdjustmentUndershoot   : [0.015]  #use 0.015 instead of the default 0.012
+                                                                           #to have the pedestal come out exactly at 100.0 instead of 0.04 too low
+physics.analyzers.CrvCalibration.histMinPedestal               :    0.0
+physics.analyzers.CrvCalibration.histMaxPedestal               :  200.0
+physics.analyzers.CrvCalibration.tmpDBfileName                 : "calibrationExtracted.txt"
 
-services.SeedService.baseSeed : @local::Common.BaseSeed
-services.TFileService.fileName : "nts.owner.CRV_darkcounts-mc.configuration.sequencer.root"
-services.TimeTracker.printSummary: true
-services.scheduler.wantSummary: true
+services.SeedService.baseSeed     : @local::Common.BaseSeed
+services.TFileService.fileName    : "nts.owner.CRV_darkcounts-mc.configuration.sequencer.root"
+services.TimeTracker.printSummary : true
+services.scheduler.wantSummary    : true
 services.message.destinations.log.outputStatistics : true
 
-#include "Offline/DbService/fcl/NominalDatabase.fcl"
+services.ProditionsService.crvStatus.useDb      : false #no flagged channels
+services.ProditionsService.crvPhotonYield.useDb : false #sets all photon deviations to 0
+services.ProditionsService.crvCalib.useDb       : false #uses the default values below or in Offline/CRVConditions/fcl/prolog.fcl
+services.ProditionsService.crvCalib.pedestal    : 100.0
+services.ProditionsService.crvCalib.pulseHeight : 11.4
+services.ProditionsService.crvCalib.pulseArea   : 394.6
+services.ProditionsService.crvCalib.timeOffset  : 0.0
+#alternative:
+#services.DbService.purpose : Sim_perfect
+#services.DbService.version : v1_5
+#services.DbService.verbose : 2

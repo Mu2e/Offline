@@ -16,6 +16,7 @@
 #include "Offline/RecoDataProducts/inc/CrvDigi.hh"
 #include "Offline/RecoDataProducts/inc/CrvDAQerror.hh"
 #include "Offline/RecoDataProducts/inc/CrvStatus.hh"
+#include "Offline/DAQ/inc/FragmentHandles.hh"
 
 #include "artdaq-core-mu2e/Overlays/FragmentType.hh"
 #include "artdaq-core-mu2e/Overlays/DTCEventFragment.hh"
@@ -91,7 +92,7 @@ namespace mu2e
     }
 
     std::vector<art::Handle<artdaq::Fragments>> fragmentHandles;
-    fragmentHandles = event.getMany<std::vector<artdaq::Fragment>>();
+    fragmentHandles = mu2e::uniqueFragmentHandles(event);
 
     size_t totalSize = 0;
     size_t iFragment = 0;

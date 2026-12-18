@@ -47,9 +47,10 @@ namespace mu2e {
       aRotation.rotateY(-122.0*CLHEP::degree);
       return;
     }
-    if ( orient == "ll0" ) { // Special 78 and 2 degree turn for PS pump out pipe
-      aRotation.rotateY(-78.0*CLHEP::degree);
-      aRotation.rotateX(-2.0*CLHEP::degree);
+    if ( orient == "ll0" ) { // Special 11.99 and 1.1 degrees for PS pump out pipe
+      // (11.99 degrees is the angle from the x axis in the x–z plane and 1.1 degrees is the slope in the y–z plane: atan(0.004077/0.20774) = 1.12°)
+      aRotation.rotateY(-78.01*CLHEP::degree);
+      aRotation.rotateX(-0.2336*CLHEP::degree);
       return;
     }
    if ( orient == "ab0" ) { // Special 90 X & 13.6 Y degree turn for hole on the bent wall in the remote handling room

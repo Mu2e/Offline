@@ -248,6 +248,11 @@
   ]]>
 </ioread>
 
+ <class name="KinKal::LamellarMaterialScale"/>
+ <!-- KinKal::MaterialScale was renamed LamellarMaterialScale; read old files -->
+ <ioread sourceClass="KinKal::MaterialScale" targetClass="KinKal::LamellarMaterialScale"
+   version="[1-]" source="" target="" />
+ <class name="mu2e::StrawMaterialScale"/>
  <class name="mu2e::KalSeed"/>
  <class name="mu2e::KalSeedCollection"/>
  <class name="mu2e::KalSeedPtr"/>

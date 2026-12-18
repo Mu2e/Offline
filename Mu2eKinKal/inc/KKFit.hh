@@ -783,6 +783,7 @@ namespace mu2e {
     auto const& fstatus = kktrk.fitStatus();
     kseed._chisq = fstatus.chisq_.chisq();
     kseed._ndof = fstatus.chisq_.nDOF();
+    kseed._strawmatscale = kktrk.strawMaterialScale();
     kseed._fitcon = fstatus.chisq_.probability();
     size_t igap;
     double maxgap,avggap;

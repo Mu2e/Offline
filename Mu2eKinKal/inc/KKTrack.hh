@@ -72,9 +72,10 @@ namespace mu2e {
       // construct from configuration, fit environment, and hits and materials
       KKTrack(Config const& config, BFieldMap const& bfield, KTRAJ const& seedtraj, PDGCode::type tpart, KKSTRAWHITCLUSTERER const& shclusterer,
           KKSTRAWHITCOL const& strawhits, KKSTRAWXINGCOL const& strawxings, KKCALOHITCOL const& calohits, PARAMHITCOL const& paramhits);
-      // construct from regrown constituants
+      // construct from regrown constituants, with the straw material scale of the original fit
       KKTrack(Config const& config, BFieldMap const& bfield, PDGCode::type tpart,
-          PKTRAJPTR& fittraj, KKSTRAWHITCOL& strawhits, KKSTRAWXINGCOL& strawxings, KKCALOHITCOL& calohits, PARAMHITCOL const& paramhits, DOMAINCOL& domains);
+          PKTRAJPTR& fittraj, KKSTRAWHITCOL& strawhits, KKSTRAWXINGCOL& strawxings, KKCALOHITCOL& calohits, PARAMHITCOL const& paramhits, DOMAINCOL& domains,
+          StrawMaterialScale const& smscale = StrawMaterialScale());
       // copy constructor
       KKTrack(KKTrack<KTRAJ> const& rhs, CloneContext& context): KinKal::Track<KTRAJ>(rhs, context),
           tpart_(rhs.fitParticle()),
@@ -84,12 +85,14 @@ namespace mu2e {
           calohits_(rhs.caloHits()),
           inters_(rhs.intersections()),
           extrapfails_(rhs.extrapolationFailures()),
-          rangedout_(rhs.rangedOut()){
+          rangedout_(rhs.rangedOut()),
+          smscale_(rhs.strawMaterialScale()){
         // hits and crossings were reallocated into the base copy; here,
         // we propagate references to those reallocations to the subclass
         this->remap_pointer_collection(strawhits_, this->hits(), context);
         this->remap_pointer_collection(calohits_, this->hits(), context);
         this->remap_pointer_collection(strawxings_, this->exings(), context);
+        setStrawMaterialScale(strawxings_);
         // noncontained crossings and clusters are not stored in
         // the base, so we are responsible for reallocations here
         this->clone_pointer_collection(ipaxings_, rhs.IPAXings(), context);
@@ -179,6 +182,15 @@ namespace mu2e {
       void reverseCharge() { tpart_ = static_cast<PDGCode::type>(tpart_*-1); }
       // other accessors
       auto const& strawHitClusterer() const { return shclusterer_; }
+      // most recent track-level straw material scale (see StrawMaterialUpdater); the default (no scaling) if the updater never ran
+      StrawMaterialScale const& strawMaterialScale() const { return smscale_; }
+    protected:
+      // cache the straw material scale when a StrawMaterialUpdater ran in this meta-iteration; otherwise keep the previous one,
+      // consistent with KKStrawXing (see KinKal Track::configUpdated)
+      void configUpdated(KinKal::MetaIterConfig const& miconfig) override {
+        auto const* smscale = miconfig.findUpdater<StrawMaterialScale>();
+        if(smscale != nullptr) smscale_ = *smscale;
+      }
     private:
       // record the particle type
       PDGCode::type tpart_;
@@ -199,6 +211,9 @@ namespace mu2e {
       std::vector<std::string> extrapfails_; // why an extrapolation direction ended early (diagnostic text); the KalSeed carries the condition as TrkFitFlag::ExtrapFailed
       bool rangedout_ = false; // the particle stops in an extrapolation material; the KalSeed carries it as TrkFitFlag::RangedOut
       KKSTRAWHITCLUSTERCOL strawhitclusters_;  // straw hit clusters used in this fit
+      StrawMaterialScale smscale_; // most recent straw material scale
+      // give straw crossings the current straw material scale (for crossings added to or copied with the track)
+      void setStrawMaterialScale(KKSTRAWXINGCOL const& strawxings) const { for(auto const& sxing : strawxings) sxing->setStrawMaterialScale(smscale_); }
       // utility function to convert to generic types
       void convertTypes( KKSTRAWHITCOL const& strawhits, KKSTRAWXINGCOL const& strawxings,KKCALOHITCOL const& calohits, PARAMHITCOL const& paramhits,
           MEASCOL& hits, EXINGCOL& exings);
@@ -233,9 +248,11 @@ namespace mu2e {
 
   template <class KTRAJ> KKTrack<KTRAJ>::KKTrack(Config const& config, BFieldMap const& bfield, PDGCode::type tpart,
       PKTRAJPTR& fittraj, KKSTRAWHITCOL& strawhits, KKSTRAWXINGCOL& strawxings, KKCALOHITCOL& calohits,
-      PARAMHITCOL const& paramhits, DOMAINCOL& domains) :
+      PARAMHITCOL const& paramhits, DOMAINCOL& domains, StrawMaterialScale const& smscale) :
     KinKal::Track<KTRAJ>(config,bfield), tpart_(tpart),shclusterer_(StrawIdMask::none,0,0.0),
-    strawhits_(strawhits), strawxings_(strawxings), calohits_(calohits), paramhits_(paramhits) {
+    strawhits_(strawhits), strawxings_(strawxings), calohits_(calohits), paramhits_(paramhits), smscale_(smscale) {
+    // start from the straw material scale of the original fit: it persists until a StrawMaterialUpdater runs
+    setStrawMaterialScale(strawxings_);
     // convert types
     MEASCOL hits; // polymorphic container of hits
     EXINGCOL exings; // polymorphic container of detector element crossings
@@ -317,6 +334,8 @@ namespace mu2e {
     }
     PARAMHITCOL paramhits;
     convertTypes(strawhits,strawxings,calohits,paramhits,hits,exings);
+    // added straw crossings start with the current straw material scale, like the existing ones
+    setStrawMaterialScale(strawxings);
     this->extend(config,hits,exings);
     // store the new hits
     strawhits_.reserve(strawhits_.size()+strawhits.size());
@@ -328,6 +347,10 @@ namespace mu2e {
   }
 
   template <class KTRAJ> void KKTrack<KTRAJ>::extendTrack( EXINGCOL const& exings) {
+    for(auto const& exing : exings){
+      auto sxing = std::dynamic_pointer_cast<KKSTRAWXING>(exing);
+      if(sxing) sxing->setStrawMaterialScale(smscale_);
+    }
     MEASCOL nohits;
     this->extend(this->config(),nohits,exings);
   }

@@ -1,0 +1,72 @@
+# finds the average shape of the dark counts (incl. ringing and undershoot) and creates the single PE waveform txt file that is used by MC
+# example raw file is a low threshold calibration file from a bias scan at the a high bias (at the extracted position)
+# mu2e -c Offline/CRVReco/test/singlePEwaveform.fcl -n 10000 /pnfs/mu2e/tape/phy-raw/raw/mu2e/lowth_crv/kpp_crv/art/c7/63/raw.mu2e.lowth_crv.kpp_crv.124767_000001-001.art
+
+#include "Offline/fcl/standardServices.fcl"
+
+process_name : singlePEwaveform
+
+source :
+{
+  module_type : RootInput
+}
+services :
+{
+  @table::Services.Reco
+}
+
+physics:
+{
+  producers :
+  {
+    CrvDigi :
+    {
+      module_type   : CrvDigisFromArtdaqFragmentsFEBII
+      diagLevel     : 0
+      useROC4asROC2 : true
+    }
+  }
+  analyzers:
+  {
+    CrvAverageSinglePEWaveform :
+    {
+      module_type        : CrvAverageSinglePEWaveform
+      crvDigiModuleLabel : "CrvDigi"
+      fileName           : "singlePEWaveform_v4.txt"
+    }
+  }
+
+  TriggerPath : [ CrvDigi ]
+  EndPath :     [ CrvAverageSinglePEWaveform ]
+  trigger_paths : [ TriggerPath ]
+  end_paths :     [ EndPath ]
+}
+
+
+# Undershoot parameterization for CrvAverageSinglePEWaveform
+#
+# undershootTimes: times in ns after the pulse peak
+# undershootValues: waveform below the pedestal as a fraction of the 1PE peak height
+#
+# The shape comes from averaged dark counts found in data measured at the wideband test stand
+# ntd.mu2e.CRV_wideband_cosmics.CRVWB-000-012-000.001722_000.root
+# These waveforms show the same features as KPP data (ring ~9.7 % of the 1PE peak at ~50 ns, 1PE width beta 10.7 ns, slow onset).
+# - 110 ... 1400 ns: measured values (average over +-5 ns, from 300 ns on over +-25 ns; statistical errors < 0.01 % of the peak)
+# - 1600 ... 3000 ns: exponential extrapolation with the decay time measured at 1000-1400 ns (636 ns)
+# - 3000 ... 4000 ns: linear to 0
+
+physics.analyzers.CrvAverageSinglePEWaveform.undershootTimes  : [ 110, 120, 130, 140, 150, 160, 175, 200, 225, 250, 300, 350, 400, 500, 600, 700, 800, 900, 1000, 1100, 1200, 1300, 1400, 1600, 2000, 2500, 3000 ] #times after the single PE peak
+physics.analyzers.CrvAverageSinglePEWaveform.undershootValues : [ -0.01267, -0.01663, -0.02048, -0.02270, -0.02383, -0.02462, -0.02541, -0.02633, -0.02622, -0.02585, -0.02475, -0.02351, -0.02230, -0.01890, -0.01711, -0.01513, -0.01331, -0.01195, -0.01154, -0.01004, -0.00891, -0.00746, -0.00615, -0.00449, -0.00239, -0.00109, -0.00050 ] #fraction of the single PE peak height that sits below the pedestal
+physics.analyzers.CrvAverageSinglePEWaveform.undershootEnd    : 4000   #absolute time in the single PE waveform file
+
+
+services.TFileService.fileName     : "singlePEWaveform.root"
+services.GeometryService.inputFile : "Offline/Mu2eG4/geom/geom_common_extracted.txt"
+services.ProditionsService.crvStatus.useDb : true
+services.ProditionsService.crvCalib.useDb  : false
+services.DbService.purpose : CRV_COMMISSIONING
+services.DbService.version : v1_0
+services.DbService.nearestMatch : true
+services.DbService.verbose  : 0
+services.TimeTracker.printSummary : true
+services.scheduler.wantSummary    : true

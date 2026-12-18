@@ -141,6 +141,7 @@ mu2eg4DefaultTrajectories: {
 
     perVolumeMinDistance : {
         PSVacuum : 15
+        PSEnclosureShellVacuum : 15
         TS1Vacuum : 15
         TS2Vacuum : 15
         TS3Vacuum : 15

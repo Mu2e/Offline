@@ -13,6 +13,7 @@
 #include <artdaq-core/Data/Fragment.hh>
 
 #include "Offline/DataProducts/inc/CaloConst.hh"
+#include "Offline/DAQ/inc/FragmentHandles.hh"
 
 #include <string>
 #include <vector>
@@ -146,7 +147,7 @@ public:
     artdaq::FragmentPtrs containerFragments;
 
     std::vector<art::Handle<artdaq::Fragments>> fragmentHandles;
-    fragmentHandles = event.getMany<std::vector<artdaq::Fragment>>();
+    fragmentHandles = mu2e::uniqueFragmentHandles(event);
     for (const auto& handle : fragmentHandles) {
       if (!handle.isValid() || handle->empty()) {
         continue;

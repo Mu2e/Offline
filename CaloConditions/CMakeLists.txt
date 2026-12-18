@@ -6,6 +6,8 @@ cet_make_library(
       src/CalSimParamsMaker.cc
       src/CalDAQMap.cc
       src/CalDAQMapMaker.cc
+      src/CalLaserMap.cc
+      src/CalLaserMapMaker.cc
       src/AlignedCalorimeterMaker.cc
     LIBRARIES PUBLIC
       

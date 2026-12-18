@@ -61,6 +61,12 @@ cet_build_plugin(CosmicMixingFilter art::module
       Offline::TrkReco
 )
 
+cet_build_plugin(CosmicTargetRegionFilter art::module
+    REG_SOURCE src/CosmicTargetRegionFilter_module.cc
+    LIBRARIES REG
+      Offline::MCDataProducts
+)
+
 cet_build_plugin(DetectorStepFilter art::module
     REG_SOURCE src/DetectorStepFilter_module.cc
     LIBRARIES REG

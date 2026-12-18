@@ -88,13 +88,34 @@ namespace mu2e {
           Comment("An explicit list of enabled detectors.  Must not be set if enableAllSDs=true.")
       };
 
-      fhicl::Sequence<std::string> sensitiveVolumes {Name("sensitiveVolumes"), {}};
+      fhicl::Sequence<std::string> sensitiveVolumes {Name("sensitiveVolumes"),
+          Comment("Names of any other volumes to record steps in. Each one gets its own StepPointMCCollection;\n"
+                  "its instance name is the volume name without underscores."),
+          std::vector<std::string>{}
+      };
       fhicl::Sequence<std::string> preSimulatedHits {Name("preSimulatedHits"), {}};
 
       // FIXME: why is this necessary?
       fhicl::Sequence<std::string> inputs {Name("inputs"), {}};
       fhicl::Atom<double> cutMomentumMin {Name("cutMomentumMin"), 0.};
       fhicl::Atom<size_t> minTrackerStepPoints {Name("minTrackerStepPoints"), 15};
+    };
+
+    // Make every interaction of one process N times where it happens: see Mu2eG4ProcessCopier.hh
+    struct ProcessCopies {
+      using Name = fhicl::Name;
+      using Comment = fhicl::Comment;
+      fhicl::Atom<std::string> process {Name("process"),
+          Comment("Geant4 process name, e.g. muPairProd, Decay. Only its discrete part (PostStepDoIt) is repeated:\n"
+                  "decays at rest are not")};
+      fhicl::Sequence<std::string> particles {Name("particles"),
+          Comment("Geant4 particle names, e.g. [ \"mu-\", \"mu+\" ]")};
+      fhicl::OptionalSequence<std::string> regions {Name("regions"),
+          Comment("G4Region names; absent: everywhere. Interactions in other regions are made once")};
+      fhicl::Atom<unsigned> factor {Name("factor"), Comment("N >= 2")};
+      fhicl::Atom<double> maxEnergy {Name("maxEnergy"),
+          Comment("[MeV] secondaries with kinetic energy above this are kept from the last sample only, with\n"
+                  "the undivided weight (as without copies); 0: no limit"), 0.};
     };
 
     struct Physics {
@@ -167,6 +188,10 @@ namespace mu2e {
       OptionalDelegatedParameter BirksConsts {Name("BirksConsts")};
       OptionalDelegatedParameter minRangeRegionCuts {Name("minRangeRegionCuts")};
 
+      fhicl::OptionalSequence<fhicl::Table<ProcessCopies>> processCopies {Name("processCopies"),
+          Comment("Make each interaction of the named processes N times (Mu2eG4ProcessCopier), in the listed\n"
+                  "G4Regions or everywhere. Secondaries carry the G4Track weight, saved as SimParticle::weight().")};
+
       fhicl::Atom<double> rangeToIgnore {Name("rangeToIgnore")};
     };
 
@@ -216,6 +241,10 @@ namespace mu2e {
       bool multiStage() const { return primaryType() != "GenParticles"; }
 
       fhicl::Atom<art::InputTag> primaryTag {Name("primaryTag"), Comment("Tag of the input collection for G4 primaries")};
+
+      fhicl::OptionalAtom<art::InputTag> primaryWeights {Name("primaryWeights"),
+          Comment("primaryType StepPoints only: a G4PrimaryWeightCollection, one weight per step of primaryTag, given to\n"
+                  "the Geant4 primaries and so saved as SimParticle::weight(); absent: weight 1")};
 
       fhicl::Atom<art::InputTag> inputMCTrajectories {Name("inputMCTrajectories"),
           Comment("MCTrajectoryCollection from the previous simulation stage, required for non-GenParticles primaries"),

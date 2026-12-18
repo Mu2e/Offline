@@ -1,0 +1,149 @@
+// Run 1A CRV (crv_counters_run1a_v01.txt) with its five most downstream CRV-T modules moved from the DS hatch
+// blocks to directly above the DS.
+//
+// Design study, not installed hardware. The five modules (T1 modules 16 and 17, and the three T2 modules of
+// run1a_v01) go on the concrete support of reduced_ExtShieldDownstream_v06_crvds.txt (two 3 ft walls, 162 in high,
+// with five H blocks across them), above the stopping target, below the hatch blocks. They sit on 1 in spacers on
+// the H blocks: module bottom (strongback) at y = 2285.4 mm (181 in above the pit floor at y = -2312 mm). They
+// cover Mu2e z = 2895-7150 mm (detector z = -7276 to -3021 mm); the strongbacks end at the downstream end of the roof.
+//
+// T1 is split into T1 (the 15 modules that stay on the hatch blocks) and T3 (its last two, moved; sector names
+// must be CRV surfaces known to DataProducts/inc/SurfaceId.hh). The sectors keep the order of run1a_v01, so every
+// counter keeps its index and every channel its number: the channel map (CRVConditions/data/run1a_v01.txt,
+// selected by crs.name) and the run1a_v01 condition tables apply unchanged. crs.name therefore stays run1a_v01.
+// Everything else is as in crv_counters_run1a_v01.txt.
+//
+//This geometry requires the use of CRVResponse/fcl/epilog_run1a_ds_v01.fcl and CRVReco/fcl/epilog_run1a_ds_v01.fcl.
+
+string crs.name = "run1a_v01";
+
+int   crs.nSectors = 3;
+int   crs.nLayers  = 4;
+
+vector<string> crs.sectorNames = {
+                       "T1",  //0   CRV-T modules on the hatch blocks (1.8mm fibers)
+                       "T3",  //1   CRV-T modules above the DS (1.8mm fibers, T1 modules 16 and 17 of run1a_v01)
+                       "T2"   //2   CRV-T modules above the DS (1.4mm fibers, the T2 modules of run1a_v01)
+                      };
+
+double          crs.scintillatorBarLengthT1      =  6000; //0
+double          crs.scintillatorBarLengthT3      =  6000; //1
+double          crs.scintillatorBarLengthT2      =  6000; //2
+
+double          crs.scintillatorBarThickness     =  19.80; //mm
+double          crs.scintillatorBarWidth         =  51.34; //mm
+double          crs.layerOffset                  =  42;    //mm
+double          crs.gapLarge                     =   0.2;  //mm
+double          crs.gapSmall                     =   0.0;  //mm
+double          crs.gapBetweenModules            =   3.66; //mm to match what's in crv_parameters.xlsx
+vector<double>  crs.gapBetweenLayers             =   {9.525, 9.525, 9.525}; //mm
+double          crs.aluminumSheetThickness       =   3.175;  //mm
+double          crs.strongBackThickness          =  12.7;    //mm
+
+int             crs.nModulesT1                   =   15;  //0
+int             crs.nModulesT3                   =    2;  //1
+int             crs.nModulesT2                   =    3;  //2
+
+int             crs.nCountersPerModuleT1         =   16;  //0 //per layer
+int             crs.nCountersPerModuleT3         =   16;  //1
+int             crs.nCountersPerModuleT2         =   16;  //2
+
+//with of one module: 822.84mm
+//distance between two modules (incl. gaps): 826.5mm
+vector<double>  crs.firstCounterT1        =  {-3904.00,    4745.90,  4114.07}; //0 //in mu2e coordinates
+// T3 and T2: first counter of layer 0 at y = 2285.4 mm (strongback bottom) + 12.7 mm (strongback) + 9.9 mm
+// (half counter); z such that the strongback (layer 0) of the 5th module ends at Mu2e z = 7150 mm:
+// 7150 - 25.67 (half counter) - 822.84 (module width) - 4 x 826.5 (module pitch) + 25.67 = 3046.83;
+// T2 follows T3 after two module pitches.
+vector<double>  crs.firstCounterT3        =  {-3904.00,    2308.00,  3046.83}; //1
+vector<double>  crs.firstCounterT2        =  {-3904.00,    2308.00,  4699.83}; //2
+
+string          crs.scintillatorBarMaterialName  = "G4_POLYSTYRENE";
+string          crs.absorberMaterialName         = "G4_Al";
+string          crs.aluminumSheetMaterialName    = "G4_Al";
+
+bool   crs.veto.visible    = true;
+bool   crs.veto.solid      = true;
+int    crs.verbosityLevel = 0;
+
+vector<double>  crs.layerDirectionT1  =  {0, 1, 0};  //0
+vector<double>  crs.layerDirectionT3  =  {0, 1, 0};  //1
+vector<double>  crs.layerDirectionT2  =  {0, 1, 0};  //2
+
+vector<double>  crs.offsetDirectionT1  =  {0, 0, -1}; //0
+vector<double>  crs.offsetDirectionT3  =  {0, 0, -1}; //1
+vector<double>  crs.offsetDirectionT2  =  {0, 0, -1}; //2
+
+vector<double>  crs.gapDirectionT1  =  {0,  0, 1}; //0
+vector<double>  crs.gapDirectionT3  =  {0,  0, 1}; //1
+vector<double>  crs.gapDirectionT2  =  {0,  0, 1}; //2
+
+// virtual detectors
+bool vd.crv.build = false;
+
+// counter mother boards
+double crs.CMBOffset        = 15.0;
+double crs.CMBHalfThickness =  5.0;
+string crs.CMBMaterialName  = "ElectronicsCMB";
+
+// information about the SiPMs
+double crs.fiberSeparation = 26.0; //mm
+
+// side 0 is the negative side of the counter, i.e. the -x side of a CRV-T counter, or the -y side of a CRV-R counter
+bool crs.sipmsAtSide0T1  = true;  //0
+bool crs.sipmsAtSide0T3  = true;  //1
+bool crs.sipmsAtSide0T2  = true;  //2
+
+// side 1 is the positive side of the counter, i.e. the +x side of a CRV-T counter, or the +y side of a CRV-R counter
+bool crs.sipmsAtSide1T1  = true; //0
+bool crs.sipmsAtSide1T3  = true; //1
+bool crs.sipmsAtSide1T2  = true; //2
+
+// information about the coincidence groups
+int crs.precedingSectorForT1  = -1;  //0   //no preceding sector
+// T3 and T2 form one coincidence group above the DS, apart from the modules on the hatch blocks,
+// with sector type 3 (as CRV-T in Run 2)
+int crs.precedingSectorForT3  = -1;  //1
+int crs.precedingSectorForT2  =  1;  //2
+
+int crs.sectorTypeT1  = 1;  //0
+int crs.sectorTypeT3  = 3;  //1
+int crs.sectorTypeT2  = 3;  //2
+
+//information about the FEBs
+int crs.FEBBoxesAtSide0T1  = 0; //0
+int crs.FEBBoxesAtSide0T3  = 0; //1
+int crs.FEBBoxesAtSide0T2  = 0; //2
+
+int crs.FEBBoxesAtSide1T1  = 0; //0
+int crs.FEBBoxesAtSide1T3  = 0; //1
+int crs.FEBBoxesAtSide1T2  = 0; //2
+
+string         crs.FEBMaterialName     = "ElectronicsFEB";
+double         crs.FEBDistanceToModule =  50;        //between surface of 4th scintillator layer and center of 1st FEB
+double         crs.FEBDistanceToEdge   = 240.0;
+double         crs.FEBDistanceBetween2FEBsW  = 397.9;  //between two FEBs sitting next to each other
+double         crs.FEBDistanceBetween2FEBsT  =  47.7;  //between two FEBs sitting on top of each other
+vector<double> crs.FEBHalfLengths      = {5.0, 150.0, 92.5};  //thickness, width, lengths w.r.t. counter orientation
+
+//simplified version of the top support structure
+//total area in Offline: 110.38m^2
+//total volume in CAD model: 0.8092m^3
+//--> thickness in Offline: 7.336mm
+int crs.nSupportStructures = 1;                                   //TODO: this is only a place holder so far
+vector<string> crs.supportStructureNames = {"CRV_Support_T"};
+vector<double> crs.supportStructurePosition_CRV_Support_T  = {-3904.0, 4719.97, 12351.57};
+vector<double> crs.supportStructureHalfLengths_CRV_Support_T  = {2463.8, 2.5, 8265.0};
+string         crs.supportStructureMaterialName = "G4_Fe";
+
+
+//MARS requires gdml file with unique logical volumes for the CMBs
+bool crs.forMARS = false;
+
+//FIXME: this is temporary until the GDML issue is fixed
+bool crs.hideCRVCMBs = true;
+
+// This tells emacs to view this file in c++ mode.
+// Local Variables:
+// mode:c++
+// End:

@@ -24,7 +24,6 @@ cet_build_plugin(CrvCalibration art::module
     LIBRARIES REG
       Offline::CRVReco
       art_root_io::TFileService_service
-      ROOT::Tree
       ROOT::Spectrum
 )
 
@@ -120,6 +119,15 @@ cet_build_plugin(CrvTimeOffsets art::module
       Offline::RecoDataProducts
 )
 
+cet_build_plugin(CrvSectorTimeOffsets art::module
+    REG_SOURCE src/CrvSectorTimeOffsets_module.cc
+    LIBRARIES REG
+      art_root_io::TFileService_service
+
+      Offline::DataProducts
+      Offline::RecoDataProducts
+)
+
 cet_build_plugin(PrintCrvChannelMap art::module
     REG_SOURCE src/PrintCrvChannelMap_module.cc
     LIBRARIES REG
@@ -129,6 +137,19 @@ cet_build_plugin(PrintCrvChannelMap art::module
       Offline::DataProducts
       Offline::GeometryService
 )
+
+cet_build_plugin(CrvAverageSinglePEWaveform art::module
+    REG_SOURCE src/CrvAverageSinglePEWaveform_module.cc
+    LIBRARIES REG
+      art_root_io::TFileService_service
+      ROOT::Hist
+      Offline::CRVReco
+      Offline::CRVConditions
+      Offline::DataProducts
+      Offline::RecoDataProducts
+      Offline::ProditionsService
+)
+
 
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/fcl/prolog_v11.fcl ${CURRENT_BINARY_DIR} fcl/prolog_v11.fcl)
 

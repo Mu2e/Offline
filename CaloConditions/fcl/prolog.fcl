@@ -14,6 +14,12 @@ CalDAQConditions : {
     useDb : false
 }
 
+CalLaserConditions : {
+    fileSpec : "Offline/CaloConditions/data/CalLaserBundles_nominal.txt"
+    verbose : 0
+    useDb : false
+}
+
 CalSimParams : {
     fileName : "Offline/CaloConditions/data/Sim_crystal.txt"
     verbose : 0

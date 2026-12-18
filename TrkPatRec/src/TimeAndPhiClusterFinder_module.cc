@@ -298,6 +298,11 @@ namespace mu2e {
            if (idx+k/2 == i && timeHist[idx] >= minTimeYbin_) {
                float sumBins = timeHist[idx]+timeHist[idx-1]+timeHist[idx+1];
                float average = float(idx*timeHist[idx]+(idx-1)*timeHist[idx-1]+(idx+1)*timeHist[idx+1])/sumBins;
+               // bin i covers [tmin+i*tbin, tmin+(i+1)*tbin), so this peak time is the left edge of the
+               // peak bin, half a bin before its centre. That is kept on purpose: the hit window
+               // [peak-maxTimeDT, peak+maxTimeDT] then reaches further before the peak than after it, which
+               // keeps more of the early tail of conversion-electron hit times. Moving the peak to the bin
+               // centre lowered the CE efficiency of the best time cluster on Run 1B MC (Offline PR #2205).
                timePeaks.push_back(tmin + average*tbin_);
            }
       }
@@ -370,11 +375,16 @@ namespace mu2e {
   void TimeAndPhiClusterFinder::addCaloPtr(const art::Handle<CaloClusterCollection>& ccH, TimePhiCandidate& tc, float t0){
 
       const CaloClusterCollection& cccol = *ccH.product();
-      if (cccol.empty()) return;
 
-      auto caloFcn  = [t0](const CaloCluster& a, const CaloCluster& b) {return abs(a.time()-t0)<abs(b.time()-t0);};
-      unsigned icalo = std::distance(cccol.begin(),std::min_element(cccol.begin(),cccol.end(),caloFcn));
-      if (abs(cccol.at(icalo).time()-t0) < maxTimeDT_) tc.caloCluster_ = art::Ptr<CaloCluster>(ccH,icalo);
+      // attach the cluster closest in time, among those passing the same energy cut as addCalo
+      size_t ibest(cccol.size());
+      float  dtbest(maxTimeDT_);
+      for (size_t icalo=0;icalo < cccol.size();++icalo){
+          if (cccol[icalo].energyDep() <= ccmine_) continue;
+          float dt = std::abs(cccol[icalo].time()-t0);
+          if (dt < dtbest) {dtbest = dt; ibest = icalo;}
+      }
+      if (ibest < cccol.size()) tc.caloCluster_ = art::Ptr<CaloCluster>(ccH,ibest);
    }
 
 
@@ -396,7 +406,7 @@ namespace mu2e {
            // Sort hits in ascending azimuthal angle
            auto& hits = tc.strawIdx_;
            sort(hits.begin(),hits.end(),[&chPhi](const int a, const int b){return chPhi[a]<chPhi[b];});
-           if (hits.size()<minNSHits_) continue;
+           if (tc.nsh_<minNSHits_) continue;
 
            // Start by fast forwarding to first large gap in phi.
            // note: (idx+vector_size)%vector_size maps negative and overflow indices -> valid vector indices
@@ -492,7 +502,7 @@ namespace mu2e {
       if (tc._strawHitIdxs.empty()){tc._pos = XYZVectorF(0,0,0);tc._t0._t0=0;tc._t0._t0err=0;tc._nsh=0; return;};
 
       tc._nsh = 0;
-      float tacc(0),tacc2(0),xacc(0),yacc(0),zacc(0),weight(0);
+      float tacc(0),xacc(0),yacc(0),zacc(0),weight(0);
       for (const auto& ish :tc._strawHitIdxs){
           const ComboHit& ch = chcol[ish];
           tc._nsh += ch.nStrawHits();
@@ -502,20 +512,33 @@ namespace mu2e {
 
           weight += hwt;
           tacc   += htime*hwt;
-          tacc2  += htime*htime*hwt;
           xacc   += ch.pos().x()*hwt;
           yacc   += ch.pos().y()*hwt;
           zacc   += ch.pos().z()*hwt;
       }
 
       tacc/=weight;
-      tacc2/=weight;
       xacc/=weight;
       yacc/=weight;
       zacc/=weight;
 
+      // time spread from the deviations to the mean (second pass). The one-pass form <t^2>-<t>^2
+      // in float can round below zero when the hit times are close, and sqrt then gives NaN.
+      float tvar(0);
+      for (const auto& ish :tc._strawHitIdxs){
+          const ComboHit& ch = chcol[ish];
+          float dt = ch.correctedTime() - tacc;
+          tvar += dt*dt*ch.nStrawHits();
+      }
+      tvar/=weight;
+
+      // floor on the time variance, so a cluster whose hits happen to have (nearly) the same time does
+      // not get a t0err of 0. t0err here is the RMS of the hit times, so this is a 1 ns floor on the RMS.
+      // (TimeClusterFinder::clusterMean uses the same 1 ns^2 constant, but on twice the variance and
+      // before dividing by the number of hits, because its t0err is the error on the mean.)
+      constexpr float minTimeVariance = 1.0f; // ns^2
       tc._t0._t0    = tacc;
-      tc._t0._t0err = sqrtf(tacc2-tacc*tacc);
+      tc._t0._t0err = sqrtf(std::max(tvar,minTimeVariance));
       tc._pos       = XYZVectorF(xacc, yacc, zacc);
   }
 

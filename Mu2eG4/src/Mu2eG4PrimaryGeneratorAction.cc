@@ -3,6 +3,7 @@
 //
 
 // C++ includes
+#include <cmath>
 #include <iostream>
 
 // Framework includes
@@ -28,6 +29,7 @@
 #include "Offline/Mu2eG4/inc/SimParticlePrimaryHelper.hh"
 #include "Offline/Mu2eUtilities/inc/ThreeVectorUtil.hh"
 #include "Offline/MCDataProducts/inc/GenParticle.hh"
+#include "Offline/MCDataProducts/inc/G4PrimaryWeight.hh"
 #include "Offline/MCDataProducts/inc/StepPointMC.hh"
 #include "Offline/MCDataProducts/inc/StageParticle.hh"
 #include "Offline/GeometryService/inc/GeomHandle.hh"
@@ -97,7 +99,27 @@ namespace mu2e {
 
     case Mu2eG4PrimaryType::StepPoints: {
       auto const h = artEvent->getValidHandle<StepPointMCCollection>(inputs.primaryTag());
-      for(const auto& hit : *h) {
+      G4PrimaryWeightCollection const* weights = nullptr;
+      if(inputs.primaryWeights()) {
+        weights = artEvent->getValidHandle<G4PrimaryWeightCollection>(*inputs.primaryWeights()).product();
+        if(weights->size() != h->size()) {
+          throw cet::exception("GENE") << "Mu2eG4 inputs.primaryWeights: " << weights->size() << " weights for "
+                                       << h->size() << " primaries\n";
+        }
+        for(size_t i = 0; i < weights->size(); ++i) {
+          auto const& w = (*weights)[i];
+          if(w.step().id() != h.id() || w.step().key() != i) {
+            throw cet::exception("GENE") << "Mu2eG4 inputs.primaryWeights: weight " << i << " is for step "
+                                         << w.step().key() << " of product " << w.step().id() << ", not step " << i
+                                         << " of the primaries' product " << h.id() << "\n";
+          }
+          if(!(std::isfinite(w.weight()) && w.weight() > 0.)) {
+            throw cet::exception("GENE") << "Mu2eG4 inputs.primaryWeights: weight " << w.weight() << "\n";
+          }
+        }
+      }
+      for(size_t i = 0; i < h->size(); ++i) {
+        const auto& hit = (*h)[i];
         addG4Particle(event,
                       hit.simParticle()->pdgId(),
                       hit.simParticle()->startExcitationEnergy(),
@@ -106,7 +128,8 @@ namespace mu2e {
                       hit.position() + mu2eOrigin,
                       hit.time(),
                       hit.properTime(),
-                      hit.momentum());
+                      hit.momentum(),
+                      weights ? (*weights)[i].weight() : 1.);
 
         perThreadObjects_->simParticlePrimaryHelper->addEntry(&hit);
       }
@@ -203,7 +226,8 @@ namespace mu2e {
                                              const G4ThreeVector& pos,
                                              double time,
                                              double properTime,
-                                             const G4ThreeVector& mom)
+                                             const G4ThreeVector& mom,
+                                             double weight)
   {
     // Create a new vertex
     G4PrimaryVertex* vertex = new G4PrimaryVertex(pos, time);
@@ -264,9 +288,11 @@ namespace mu2e {
 
     // note that the particle definition not the pdg code is used for ions
     // Add the particle to the event.
-    vertex->SetPrimary( pDef ?
-                        new G4PrimaryParticle(pDef, mom.x(),mom.y(),mom.z()) :
-                        new G4PrimaryParticle(pdgId,mom.x(),mom.y(),mom.z()) );
+    G4PrimaryParticle* primary = pDef ?
+      new G4PrimaryParticle(pDef, mom.x(),mom.y(),mom.z()) :
+      new G4PrimaryParticle(pdgId,mom.x(),mom.y(),mom.z());
+    primary->SetWeight(weight);   // Geant4 gives the track this weight
+    vertex->SetPrimary(primary);
 
     // Add the vertex to the event.
     event->AddPrimaryVertex( vertex );

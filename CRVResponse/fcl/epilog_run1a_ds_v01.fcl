@@ -1,0 +1,18 @@
+# CRV configuration for the Run 1A geometry with the five most downstream CRV-T modules moved above the DS
+# (design study): Mu2eG4/geom/geom_run1_a_crvds.txt, CRV geometry crv_counters_run1a_ds_v01.txt
+# (sectors T1, T3, T2).
+#
+# Sibling of epilog_run1a_v01.fcl and used the same way, in its place -- included AFTER the job's prolog so
+# that it wins. Values are copied verbatim from epilog_run1a_v01.fcl; T3 holds two T1 modules and takes T1's.
+# The channel numbering is that of run1a_v01, so the run1a_v01 condition tables apply.
+#
+physics.producers.CrvPhotons.CRVSectors           : ["T1", "T3", "T2"]
+physics.producers.CrvPhotons.reflectors           : [  0 ,    0  ,   0 ]
+physics.producers.CrvPhotons.scintillationYields  : [39794, 39794,30482]   //assuming modules from CRV-T(1.8mm), CRV-T(1.8mm), CRV-T(1.4mm)
+physics.producers.CrvPhotons.lookupTableFileNames : [
+                                                     "CRVConditions/v6_0/LookupTable_6000_0",
+                                                     "CRVConditions/v6_0/LookupTable_6000_0",
+                                                     "CRVConditions/v6_0/LookupTable_6000_0"
+                                                    ]
+physics.producers.CrvPhotons.photonYieldScaleFactor : 0.90  //scale factor applied to photon yields to mimic aging
+                                                            //of 4 years with a rate 2.5% per year (from 12/2023 to 12/2027)
