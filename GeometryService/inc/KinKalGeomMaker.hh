@@ -22,8 +22,8 @@ namespace mu2e {
       void makeCaloPipes(CaloG4Info const& g4info, SurfaceId const& sid, KinKal::VEC3 const& center);
       void makeCRV();
       void makePassiveMaterials();
-      // append one averaged rectangular concrete passive-material plane (see .cc)
-      void addConcretePlane(DetectorSystem const& det, int normalAxis,
+      // append one concrete slab (see .cc)
+      void addConcreteSlab(DetectorSystem const& det, int normalAxis,
           KinKal::VEC3 const& centerMu2e, double hw1, double hw2,
           double halfThickness, std::string const& material);
       // run-1 building hatch concrete when ExtShieldDownstream concrete is zeroed
