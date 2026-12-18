@@ -65,13 +65,13 @@ namespace mu2e
       fhicl::Atom<float>  maxAdjustedPedestalDifference{Name("maxAdjustedPedestalDifference"), Comment("maximum difference between adjusted pedestal and DB pedestal"),  10000};
       fhicl::Atom<size_t> maxPulseLength{Name("maxPulseLength"), Comment("maximum pulse length for waveform to be considered"),  10000};
       fhicl::Atom<bool>   pedestalAdjustment{Name("pedestalAdjustment"), Comment("precision pedestal adjustment for dark counts"),  false};
-      fhicl::Atom<size_t> pedestalAdjustmentFirstPeakPos{Name("pedestalAdjustmentFirstPeakPos"), Comment("first allowed peak pos for precision pedestal adjustment for dark counts"), 3};
+      fhicl::Atom<size_t> pedestalAdjustmentFirstPeakPos{Name("pedestalAdjustmentFirstPeakPos"), Comment("first allowed peak pos for precision pedestal adjustment for dark counts"), 2};
       fhicl::Atom<size_t> pedestalAdjustmentLastPeakPos{Name("pedestalAdjustmentLastPeakPos"), Comment("last allowed peak pos for precision pedestal adjustment for dark counts"), 3};
-      fhicl::Atom<bool>   usePedestalAdjustmentSample10{Name("usePedestalAdjustmentSample10"), Comment("use sample 10 for pedestal adjustment for precision pedestal adjustment for dark counts"), false};
-      fhicl::Atom<bool>   usePedestalAdjustmentSample11{Name("usePedestalAdjustmentSample11"), Comment("use sample 11 for pedestal adjustment for precision pedestal adjustment for dark counts"), true};
-      fhicl::Atom<float>  pedestalAdjustmentFactorSample10{Name("pedestalAdjustmentFactorSample10"), Comment("pedestal adjustment factor for sample 10 for precision pedestal adjustment for dark counts"), 0.008};  //found from calibration run 124767 - reproduced in singlePEwaveform_v4
-      fhicl::Atom<float>  pedestalAdjustmentFactorSample11{Name("pedestalAdjustmentFactorSample11"), Comment("pedestal adjustment factor for sample 11 for precision pedestal adjustment for dark counts"), 0.012};  //found from calibration run 124767 - reproduced in singlePEwaveform_v4
+      fhicl::Sequence<size_t> pedestalAdjustmentSamplesAfterPeak{Name("pedestalAdjustmentSamplesAfterPeak"), Comment("sample positions after the peak for which the undershoot adjustment is done for precision pedestal adjustment for dark counts"), std::vector<size_t>{8}};
+      fhicl::Sequence<float>  pedestalAdjustmentUndershoot{Name("pedestalAdjustmentUndershoot"), Comment("undershoot values for the sample positions after the peak for precision pedestal adjustment for dark counts"), std::vector<float>{0.012}};  //found from calibration run 124767 - reproduced in singlePEwaveform_v4
+                                                                        //if samplesAfterPeak {7,8} is used, it will be {0.008,0.012}
       fhicl::Atom<float>  pedestalAdjustmentMaxFluctuation{Name("pedestalAdjustmentMaxFluctuation"), Comment("maximum pedestal fluctuation for precision pedestal adjustment for dark counts"), 5};
+      fhicl::Atom<float>  pedestalAdjustmentMaxTailRatio{Name("pedestalAdjustmentMaxTailRatio"), Comment("maximum ratio of the tail (samples 4,5,6 after the peak) vs peak for precision pedestal adjustment for dark counts"), 0.35};  //pulses that had these high tails or even secondary peaks contributed to the noise in the calibration plots
 
       fhicl::Atom<float> pedestalOffset{Name("pedestalOffset"), Comment("offset added to pedestal"), 0};
       fhicl::Atom<float> pedestalUndershootThreshold{Name("pedestalUndershootThreshold"), Comment("if 1st ADC sample is below DB pedestal by this threshold value, use 1st ADC sample as pedestal. E.g. -10000 forces it to always use the 1st ADC sample.")};  //6.0
@@ -103,10 +103,7 @@ namespace mu2e
 
     explicit CrvRecoPulsesFinder(const Parameters& config);
     void produce(art::Event& e) override;
-    void beginJob() override;
-    void beginRun(art::Run &run) override;
-    void endJob() override;
-    void checkMCwaveform(const art::Event &event); //see comment at the function definition
+    void checkMCwaveform(const art::Event &event, const art::Handle<CrvDigiCollection> &crvDigiCollection); //see comment at the function definition
 
     private:
     boost::shared_ptr<mu2eCrv::MakeCrvRecoPulses> _makeCrvRecoPulses;
@@ -118,9 +115,10 @@ namespace mu2e
     size_t      _maxPulseLength;
     bool        _pedestalAdjustment;
     size_t      _pedestalAdjustmentFirstPeakPos, _pedestalAdjustmentLastPeakPos;
-    bool        _usePedestalAdjustmentSample10, _usePedestalAdjustmentSample11;
-    float       _pedestalAdjustmentFactorSample10, _pedestalAdjustmentFactorSample11;
+    std::vector<size_t> _pedestalAdjustmentSamplesAfterPeak;
+    std::vector<float>  _pedestalAdjustmentUndershoot;
     float       _pedestalAdjustmentMaxFluctuation;
+    float       _pedestalAdjustmentMaxTailRatio;
     float       _pedestalOffset;
     float       _pedestalUndershootThreshold;
     art::InputTag _eventWindowMarkerTag;
@@ -156,11 +154,10 @@ namespace mu2e
     _pedestalAdjustment(conf().pedestalAdjustment()),
     _pedestalAdjustmentFirstPeakPos(conf().pedestalAdjustmentFirstPeakPos()),
     _pedestalAdjustmentLastPeakPos(conf().pedestalAdjustmentLastPeakPos()),
-    _usePedestalAdjustmentSample10(conf().usePedestalAdjustmentSample10()),
-    _usePedestalAdjustmentSample11(conf().usePedestalAdjustmentSample11()),
-    _pedestalAdjustmentFactorSample10(conf().pedestalAdjustmentFactorSample10()),
-    _pedestalAdjustmentFactorSample11(conf().pedestalAdjustmentFactorSample11()),
+    _pedestalAdjustmentSamplesAfterPeak(conf().pedestalAdjustmentSamplesAfterPeak()),
+    _pedestalAdjustmentUndershoot(conf().pedestalAdjustmentUndershoot()),
     _pedestalAdjustmentMaxFluctuation(conf().pedestalAdjustmentMaxFluctuation()),
+    _pedestalAdjustmentMaxTailRatio(conf().pedestalAdjustmentMaxTailRatio()),
     _pedestalOffset(conf().pedestalOffset()),
     _pedestalUndershootThreshold(conf().pedestalUndershootThreshold()),
     _eventWindowMarkerTag(conf().eventWindowMarkerTag()),
@@ -173,6 +170,9 @@ namespace mu2e
     _reflectedPulseMinTimeDifference(conf().reflectedPulseMinTimeDifference()),
     _reflectedPulseMaxTimeDifference(conf().reflectedPulseMaxTimeDifference())
   {
+    if(_pedestalAdjustment && _pedestalAdjustmentSamplesAfterPeak.size()!=_pedestalAdjustmentUndershoot.size())
+      throw cet::exception("CRVRECO")<<"pedestalAdjustmentSamplesAfterPeak and pedestalAdjustmentUndershoot have different numbers of entries."<<std::endl;
+
     produces<CrvRecoPulseCollection>(_NZSdata?"NZS":"");
     _makeCrvRecoPulses=boost::shared_ptr<mu2eCrv::MakeCrvRecoPulses>(new mu2eCrv::MakeCrvRecoPulses(conf().minADCdifference(),
                                                                                                     conf().defaultBeta(),
@@ -188,18 +188,6 @@ namespace mu2e
                                                                                                     conf().ringingArtifactParam0(),
                                                                                                     conf().ringingArtifactParam1(),
                                                                                                     conf().ringingArtifactParam2()));
-  }
-
-  void CrvRecoPulsesFinder::beginJob()
-  {
-  }
-
-  void CrvRecoPulsesFinder::endJob()
-  {
-  }
-
-  void CrvRecoPulsesFinder::beginRun(art::Run &run)
-  {
   }
 
   void CrvRecoPulsesFinder::produce(art::Event& event)
@@ -225,9 +213,10 @@ namespace mu2e
 
     art::Handle<CrvDigiCollection> crvDigiCollection;
     event.getByLabel(_crvDigiModuleLabel,(_NZSdata?"NZS":""),crvDigiCollection);
+    if(!crvDigiCollection.isValid()) throw *crvDigiCollection.whyFailed();
 
     //check if the simulated waveform was produced without ringing
-    if(_removeRingingArtifacts && !event.isRealData() && event.processHistoryID()!=_lastProcessHistoryID) checkMCwaveform(event);
+    if(_removeRingingArtifacts && !event.isRealData() && event.processHistoryID()!=_lastProcessHistoryID) checkMCwaveform(event, crvDigiCollection);
 
     auto const& calib = _calib.get(event.id());
     auto const& sipmStatus = _sipmStatus.get(event.id());
@@ -279,32 +268,42 @@ namespace mu2e
       //for dark counts (for calibration): ignore long pulses (i.e. waveforms with more than one hit), since their pedestals cannot be determined precisely.
       if(ADCs.size()>_maxPulseLength) continue;
 
-      //for dark counts (for calibration): get a more precise pedestal using the 1st, 11th, 12th (indices 0, 10, 11) ADC sample.
-      //the last ADC sample is typically in an undershoot which depends on the pulse height.
-      //a correction for this undershoot needs to be applies.
-      //this correction factor needs to be found independently and requires that the peak is at a certain index.
-      //ignore pulse if peak is outside of index range or if the difference between 1st sample and adjusted 12th sample is too large.
+      //for dark counts (for calibration): get a more precise pedestal using the average of waveform sample 0
+      //and the 8th sample after the peak (configurable - other samples can be used as well)
+      //only consider waveforms where the peak sits at sample 2 or 3 (configurable - other samples can be used as well)
+      //the samples after the peak need to be corrected for their undershoot, which depends on the pulse height.
+      //the undershoot value (as a fraction of the peak height) is found from an average single PE waveform.
       if(_pedestalAdjustment)
       {
-        if(ADCs.size()<12 && (_usePedestalAdjustmentSample10 || _usePedestalAdjustmentSample11)) continue;
-
         auto ADCpeak=std::max_element(ADCs.begin(),ADCs.end());
         size_t  ADCpeakPos=std::distance(ADCs.begin(),ADCpeak);
         if(ADCpeakPos<_pedestalAdjustmentFirstPeakPos || ADCpeakPos>_pedestalAdjustmentLastPeakPos) continue;
 
+        //collect samples from which the adjusted pedestal average gets calculated
         std::vector<float> samples;
-        samples.push_back((float)ADCs.at(0));
+        samples.push_back((float)ADCs.at(0));  //start with the first sample
 
         float ADCpeakHeight=*ADCpeak-ADCs.at(0);
-        if(_usePedestalAdjustmentSample10) samples.push_back(ADCs.at(10)+_pedestalAdjustmentFactorSample10*ADCpeakHeight);
-        if(_usePedestalAdjustmentSample11) samples.push_back(ADCs.at(11)+_pedestalAdjustmentFactorSample11*ADCpeakHeight);
+        for(size_t p=0; p<_pedestalAdjustmentSamplesAfterPeak.size(); ++p) //loop through all samples that will be adjusted by their undershoot and used for the average
+        {
+          size_t index=ADCpeakPos+_pedestalAdjustmentSamplesAfterPeak[p];
+          if(index>=ADCs.size()) continue;
+          samples.push_back(ADCs.at(index)+_pedestalAdjustmentUndershoot[p]*ADCpeakHeight);  //remove the undershoot based on the known single PE waveform shape
+        }
+        if(samples.size()!=_pedestalAdjustmentSamplesAfterPeak.size()+1) continue;  //couldn't use all of the samples required for the pedestal adjustment
 
         auto [minSample, maxSample] = std::minmax_element(samples.begin(),samples.end());
-        if(*maxSample-*minSample>_pedestalAdjustmentMaxFluctuation) continue;
-        float adjustedPedestal = std::accumulate(samples.begin(),samples.end(), 0.0)/samples.size();
+        if(*maxSample-*minSample>_pedestalAdjustmentMaxFluctuation) continue;  //ignore pulse, if the difference between the corrected samples is too large
+        float adjustedPedestal = std::accumulate(samples.begin(),samples.end(), 0.0)/samples.size();  //find the average of the corrected samples
 
-        //if(fabs((float)ADCs.at(0)-adjustedSample11)>_pedestalAdjustmentMaxFluctuation) continue;
-        //float adjustedPedestal=(ADCs.at(0)+adjustedSample11)/2.0;
+        //ignore pulses that are odd-shaped with a higher than usual tail
+        if(ADCpeakPos+6<ADCs.size() && *ADCpeak>adjustedPedestal)
+        {
+          auto maxTailHeight=std::max_element(ADCs.begin()+ADCpeakPos+4,ADCs.begin()+ADCpeakPos+7);  //maximum of 4th,5th,6th sample after peak
+          float tailRatio=(*maxTailHeight-adjustedPedestal)/(*ADCpeak-adjustedPedestal);
+          if(tailRatio>_pedestalAdjustmentMaxTailRatio) continue;  //tail ratio exceeds the maximum
+        }
+        else continue;  //ignore this pulse, since the tail ratio cannot even be calculated
 
         if(adjustedPedestal-pedestal<_minAdjustedPedestalDifference || adjustedPedestal-pedestal>_maxAdjustedPedestalDifference) continue;
         pedestal=adjustedPedestal;
@@ -316,6 +315,14 @@ namespace mu2e
       //due to strong sample-to-sample fluctuations, this is not a very precise pedestal value but it is sufficient for pulses > 5PEs.
       //values for _pedestalUndershootThreshold at 100000 turns it off. a value of -100000 uses the first sample as pedestal for every pulse.
       if(pedestal-((float)ADCs.at(0))>_pedestalUndershootThreshold && !_pedestalAdjustment)  //apply only if not doing _pedestalAdjustement above
+      {
+        pedestal=ADCs.at(0);
+        pedestalFromDB=false;
+      }
+
+      //if pedestal<0, there was no valid pedestal in the database and none of the adjustments above found one
+      //use first ADC sample instead
+      if(pedestal<0)
       {
         pedestal=ADCs.at(0);
         pedestalFromDB=false;
@@ -388,35 +395,47 @@ namespace mu2e
 
   //older MC waveforms were produced without ringing
   //the ringing artifacts must not be subtracted for these waveforms, i.e. removeRingingArtifacts must be set to false
-  //this function will be called if removeRingingArtifacts was set to true and will throw, if it sees such a mismatch
-  void CrvRecoPulsesFinder::checkMCwaveform(const art::Event &event)
+  //this function will be called if removeRingingArtifacts was set to true
+  //if it sees an older or unknown waveform, it will print a warning and temporarily sets the option for the removal of the ringing artifacts to false
+  void CrvRecoPulsesFinder::checkMCwaveform(const art::Event &event, const art::Handle<CrvDigiCollection> &crvDigiCollection)
   {
     _lastProcessHistoryID = event.processHistoryID();
 
-    //find the most recent process which ran a CrvWaveformsGenerator, and its single PE waveform file
-    std::string processName, moduleLabel, waveformFileName;
-    for(auto iter=event.processHistory().rbegin(); iter!=event.processHistory().rend() && waveformFileName.empty(); ++iter)
+    std::string waveformFileName;
+
+    const auto *digiProvenance = crvDigiCollection.provenance();
+    if(digiProvenance)
     {
-      auto pset = event.getProcessParameterSet(iter->processName());
-      if(!pset) continue;
-      auto producers = pset->get_if_present<fhicl::ParameterSet>("physics.producers");
-      if(!producers) continue;
-      for(const auto &label : producers->get_pset_names())
+      //need to find the MC waveform generator that produced these digis
+      auto waveformsLabel = digiProvenance->parameterSet().get_if_present<std::string>("crvWaveformsModuleLabel");
+      if(waveformsLabel)
       {
-        auto moduleType = producers->get_if_present<std::string>(label+".module_type");
-        if(!moduleType || *moduleType!="CrvWaveformsGenerator") continue;
-        auto fileName = producers->get_if_present<std::string>(label+".singlePEWaveformFileName");
-        if(!fileName) continue;
-        processName = iter->processName();
-        moduleLabel = label;
-        waveformFileName = *fileName;
-        break;
+        //go through the entire history backwards from the newest to the oldest job
+        //and skip all jobs that were run after the digi job
+        //until it finds the waveform file name
+        bool foundDigiProcess=false;
+        for(auto iter=event.processHistory().rbegin(); iter!=event.processHistory().rend(); ++iter)
+        {
+          if(iter->processName()==digiProvenance->processName()) foundDigiProcess=true; //once the job that produced the digis is found, foundDigiProcess stays true
+                                                                                        //even if the loop has to continue to earlier jobs.
+                                                                                        //this covers the case, if the MCdigis were generated in a job before
+                                                                                        //the digis were produced.
+                                                                                        //so every job earlier than the digi job is considered as well
+                                                                                        //(and not just the digi job itself).
+          if(!foundDigiProcess) continue;                                               //skip job that are newer than the digi job
+          auto pset = event.getProcessParameterSet(iter->processName());
+          if(!pset) continue;
+          auto fileName = pset->get_if_present<std::string>("physics.producers."+*waveformsLabel+".singlePEWaveformFileName");
+          if(!fileName) continue;
+          waveformFileName = *fileName;
+          break;
+        }
       }
     }
 
     if(waveformFileName.empty())
     {
-      mf::LogWarning("CrvRecoPulseFinder")<<"No CrvWaveformGenerator found in the process history of the event.\n"
+      mf::LogWarning("CrvRecoPulseFinder")<<"No single PE waveform file found in the process history of the event.\n"
                                           <<"Therefore, there is no information, if the waveforms were produced with ringing.\n"
                                           <<"Setting removeRingingArtifacts to false\n";
       _makeCrvRecoPulses->UpdateRingingArtifactRemovalOption(false);
@@ -430,8 +449,6 @@ namespace mu2e
     if(std::regex_search(waveformFileName, match, std::regex("singlePEWaveform_v([0-9]+)\\.txt$"))) version=std::stoi(match[1]);
     else if(std::regex_search(waveformFileName, std::regex("singlePEWaveform\\.txt$"))) version=1;
 
-
-    std::string source = processName+":"+moduleLabel+" used "+waveformFileName;
     if(version<0)
     {
       mf::LogWarning("CrvRecoPulseFinder")<<"Unknown single PE waveform was used for this event.\n"

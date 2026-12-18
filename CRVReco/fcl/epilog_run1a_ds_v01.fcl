@@ -1,0 +1,49 @@
+# CRV coincidence configuration for the Run 1A geometry with the five most downstream CRV-T modules moved above
+# the DS (design study): Mu2eG4/geom/geom_run1_a_crvds.txt, CRV geometry crv_counters_run1a_ds_v01.txt
+# (sectors T1, T3, T2).
+#
+# Sibling of epilog_run1a_v01.fcl and used the same way, in its place. Values are copied verbatim from
+# epilog_run1a_v01.fcl; T3 holds two T1 modules and takes T1's.
+#
+physics.producers.CrvCoincidenceClusterFinder.sectorConfig :
+      [
+        {
+          CRVSector : "T1"
+          PEthreshold : 8
+          maxTimeDifferenceAdjacentPulses : 20
+          maxTimeDifference : 20
+          minSlope :-6
+          maxSlope : 6
+          maxSlopeDifference : 3
+          coincidenceLayers : 3
+          minClusterPEs : 0
+          initialClusterMaxDistance : 250
+          finalClusterMaxDistance : 0
+        },
+        {
+          CRVSector : "T3"
+          PEthreshold : 8
+          maxTimeDifferenceAdjacentPulses : 20
+          maxTimeDifference : 20
+          minSlope :-6
+          maxSlope : 6
+          maxSlopeDifference : 3
+          coincidenceLayers : 3
+          minClusterPEs : 0
+          initialClusterMaxDistance : 250
+          finalClusterMaxDistance : 0
+        },
+        {
+          CRVSector : "T2"
+          PEthreshold : 8
+          maxTimeDifferenceAdjacentPulses : 20
+          maxTimeDifference : 20
+          minSlope :-6
+          maxSlope : 6
+          maxSlopeDifference : 3
+          coincidenceLayers : 3
+          minClusterPEs : 0
+          initialClusterMaxDistance : 250
+          finalClusterMaxDistance : 0
+        }
+      ]

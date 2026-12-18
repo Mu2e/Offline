@@ -14,6 +14,35 @@
 
 using namespace mu2e;
 
+namespace {
+
+// RAII switch that takes the DbReader off the query engine's web cache for the
+// duration of a call and restores caching afterwards, including when a query
+// throws.
+//
+// Every table listRuns reads -- online.run, online.config,
+// online.run_transition, online.subrun -- is still being written while a run is
+// in progress.  For non-val tables DbReader::queryCore keys the cache purely on
+// the request URL, with none of the lifetime parameter it adds for val tables,
+// so a response fetched mid-run is served unchanged for the life of the entry.
+// Run 126310 was read in the ~9 minute gap between its start transition and its
+// config rows landing; every later read returned zero configs, which dpoms
+// recorded as a permanent conditions failure.
+class NoWebCache {
+ public:
+  explicit NoWebCache(DbReader& reader) : _reader(reader) {
+    _reader.setUseCache(false);
+  }
+  ~NoWebCache() { _reader.setUseCache(true); }
+  NoWebCache(NoWebCache const&) = delete;
+  NoWebCache& operator=(NoWebCache const&) = delete;
+
+ private:
+  DbReader& _reader;
+};
+
+}  // namespace
+
 //**************************************************
 
 RunTool::RunTool() {
@@ -106,20 +135,22 @@ std::string RunTool::flagsJson() {
 }
 
 //**************************************************
-RunInfo::RunVec RunTool::listRuns(const RunSelect& runsel, bool configs,
+RunInfo::RunVec RunTool::listRuns(const RunSelect& runsel,
+                                  const ConfigSelect& configsel,
                                   bool transitions, bool subruns) {
   RunInfo::RunVec runv;
   std::string tcsv, select, table, order;
   StringVec where;
 
+  // Bypass the web cache for every query below, not just the run list, so we
+  // always get the latest runs and the latest content for each one.
+  NoWebCache nocache(_reader);
+
   // fetch the list of all runs from the run table
   select = "run_number,comment,create_time,run_type_id";
   table = "online.run";
   order = "-run_number";
-  // Bypass the web cache for this query so we always get the latest runs
-  _reader.setUseCache(false);
   int rc = _reader.query(tcsv, select, table, where, order);
-  _reader.setUseCache(true);
   if (rc != 0 || tcsv.empty()) {
     throw cet::exception("RUNTOOL_BAD_RUN_QUERY")
         << " RunTool::listRuns failed to retrieve runs \n";
@@ -225,14 +256,30 @@ RunInfo::RunVec RunTool::listRuns(const RunSelect& runsel, bool configs,
       runRecord.setRunTypeId(run_type_id);
       runInfo.setRunRecord(runRecord);
 
-      // Fetch config records if requested
-      if (configs) {
+      // Fetch config records if requested.  Only the columns and subsystems
+      // the caller asked for -- see ConfigSelect for why that matters.
+      if (configsel.fetch) {
         tcsv.clear();
-        select = "run_number,subsystem,settings,create_time,version";
+        // Column order is fixed here and indexed by position below, so the
+        // two forms differ only in whether settings is present.
+        select = configsel.settings
+                     ? "run_number,subsystem,settings,create_time,version"
+                     : "run_number,subsystem,create_time,version";
+        size_t const isettings = 2;
+        size_t const itime = configsel.settings ? 3 : 2;
+        size_t const iversion = configsel.settings ? 4 : 3;
+        size_t const nfields = configsel.settings ? 5 : 4;
+
         table = "online.config";
         where.clear();
         std::string ww = std::string("run_number:eq:") + std::to_string(run);
         where.emplace_back(ww);
+        if (!configsel.subsystem.empty()) {
+          where.emplace_back("subsystem:eq:" + configsel.subsystem);
+        }
+        if (!configsel.notSubsystem.empty()) {
+          where.emplace_back("subsystem:ne:" + configsel.notSubsystem);
+        }
         order = "subsystem";
         rc = _reader.query(tcsv, select, table, where, order);
         if (rc != 0) {
@@ -245,13 +292,22 @@ RunInfo::RunVec RunTool::listRuns(const RunSelect& runsel, bool configs,
           StringVec crows = splitString(tcsv, "\n", "", "", true, false);
           for (auto const& crow : crows) {
             StringVec cfields = DbUtil::splitCsv(crow, true);
+            if (cfields.size() != nfields) {
+              throw cet::exception("RUNTOOL_CONFIG_PARSE")
+                  << " RunTool::listRuns expected " << nfields
+                  << " config fields, found " << cfields.size() << " for run "
+                  << run << "\n";
+            }
             RunConfig config;
             config.setRunNumber(std::stoi(cfields[0]));
             config.setSubsystem(cfields[1]);
-            std::string json = DbUtil::simplfyQeString(cfields[2]);
-            config.setSettings(json);
-            config.setCreateTime(cfields[3]);
-            config.setVersion(std::stoi(cfields[4]));
+            if (configsel.settings) {
+              // binds RunConfig::setSettings(std::string&&), so the blob --
+              // up to ~9 MB for a TRG config -- is moved in, not copied
+              config.setSettings(DbUtil::simplfyQeString(cfields[isettings]));
+            }
+            config.setCreateTime(cfields[itime]);
+            config.setVersion(std::stoi(cfields[iversion]));
             runInfo.addConfig(config);
           }
         }

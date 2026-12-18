@@ -53,6 +53,7 @@
 // Mu2eKinKal
 #include "Offline/Mu2eKinKal/inc/KKFit.hh"
 #include "Offline/Mu2eKinKal/inc/KKFitSettings.hh"
+#include "Offline/Mu2eKinKal/inc/StrawMaterialUpdater.hh"
 #include "Offline/Mu2eKinKal/inc/KKTrack.hh"
 #include "Offline/Mu2eKinKal/inc/KKStrawHit.hh"
 #include "Offline/Mu2eKinKal/inc/KKStrawHitCluster.hh"
@@ -68,6 +69,7 @@
 #include "Math/AxisAngle.h"
 // C++
 #include <iostream>
+#include <optional>
 #include <fstream>
 #include <string>
 #include <functional>
@@ -146,7 +148,7 @@ namespace mu2e {
       void produce(art::Event& event) override;
       void endJob() override;
     protected:
-      bool goodFit(KKTRK const& ktrk) const;
+      bool goodFit(KKTRK const& ktrk, std::optional<KinKal::TimeRange> const& fitrange = std::nullopt) const; // with fitrange, test only the pieces overlapping it
       void sampleFit(KKTRK& ktrk) const;
       TrkFitFlag fitflag_;
       // parameter-specific functions that need to be overridden in subclasses
@@ -193,8 +195,8 @@ namespace mu2e {
     print_(settings().modSettings().printLevel()),
     fpart_(static_cast<PDGCode::type>(settings().modSettings().fitParticle())),
     kkfit_(settings().kkfitSettings()),
-    config_(Mu2eKinKal::makeConfig(settings().fitSettings())),
-    exconfig_(Mu2eKinKal::makeConfig(settings().extSettings())),
+    config_(Mu2eKinKal::makeTrackConfig<KTRAJ>(settings().fitSettings())),
+    exconfig_(Mu2eKinKal::makeTrackConfig<KTRAJ>(settings().extSettings())),
     fixedfield_(false),
     seedMom_(settings().modSettings().seedMom()),
     seedCharge_(settings().modSettings().seedCharge()),
@@ -377,8 +379,9 @@ namespace mu2e {
           if(goodfit && uconfig_.schedule().size() > 0)kkfit_.unbiasStrawHits(uconfig_,*ktrk);
           // extrapolate as required
           if(goodfit && extrap_){
+            auto fitrange = ktrk->fitTraj().range(); // extrapolated pieces lie outside it
             extrap_->extrapolate(*ktrk);
-            goodfit = goodFit(*ktrk); // extrapolation can mark the fit failing
+            goodfit = goodFit(*ktrk,fitrange); // extrapolation can mark the fit failing
           }
           if(print_>1)ktrk->printFit(std::cout,print_);
           // a fit that failed before its trajectory was built has nothing to save
@@ -409,7 +412,7 @@ namespace mu2e {
     event.put(move(kkseedcol));
   }
 
-  bool CentralHelixFit::goodFit(KKTRK const& ktrk) const {
+  bool CentralHelixFit::goodFit(KKTRK const& ktrk, std::optional<KinKal::TimeRange> const& fitrange) const {
     // require physical consistency: fit can succeed but the result can have changed charge or helicity
     bool retval = ktrk.fitStatus().usable();
     // compare fit charge with intent
@@ -427,8 +430,9 @@ namespace mu2e {
       }
     }
     if(retval){
-      // check that the segments are non-degenerate
+      // check that the fitted segments are non-degenerate (an extrapolated piece can be centred near the axis)
       for(auto const& seg : ktrk.fitTraj().pieces()){
+        if(fitrange && !seg->range().overlaps(*fitrange)) continue;
         auto cdist = fabs(-1.0/seg->omega() - seg->d0());
         if( cdist < minCenterRho_){
           retval = false;

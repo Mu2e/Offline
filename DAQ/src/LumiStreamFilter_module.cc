@@ -25,7 +25,7 @@
 #include <iostream>
 #include <string>
 
-#include "trace.h"
+#include "TRACE/trace.h"
 #define TRACE_NAME "LumiSteamFilter"
 
 namespace mu2e {

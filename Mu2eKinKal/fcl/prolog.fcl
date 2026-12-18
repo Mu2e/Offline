@@ -133,7 +133,7 @@ Mu2eKinKal : {
     MinDomainTimeStep : 0.0 # (ns); 0 leaves the BField domain step unbounded
     MetaIterationSettings : [
       # annealing temp, strawhit updater algorithms
-      [ 2.0, "CADSHU" ],
+      [ 2.0, "CADSHU:StrawMaterialUpdater" ],
       [ 1.0, "CADSHU" ],
       [ 0.3, "CADSHU" ],
       [ 0.0, "CADSHU:BkgANNSHU" ],
@@ -141,7 +141,7 @@ Mu2eKinKal : {
       [ 0.5, "CADSHU:DriftANNSHU" ],
       [ 0.2, "CADSHU:DriftANNSHU" ],
       [ 0.0, "CADSHU:DriftANNSHU:BkgANNSHU" ],
-      [ 0.0, "CADSHU:DriftANNSHU" ]
+      [ 0.0, "CADSHU:DriftANNSHU:StrawMaterialUpdater" ]
     ]
     CADSHUSettings : [
       # maxdoca, maxderr, minrdrift, maxrdrift, flag, allow, freeze, diag
@@ -170,6 +170,7 @@ Mu2eKinKal : {
       [ "Offline/Mu2eKinKal/data/TrainSign_Stage1.dat",0.2, "Offline/Mu2eKinKal/data/TrainCluster_Stage1.dat",0.2, 1.1, "", "TOT:NullDriftVar:LongVal", 0],
       [ "Offline/Mu2eKinKal/data/TrainSign_Stage1.dat",0.1, "Offline/Mu2eKinKal/data/TrainCluster_Stage1.dat",0.1, 1.1, "", "TOT:NullDriftVar:LongVal", 0]
     ]
+
     Chi2SHUSettings : [
     ]
     StrawXingUpdaterSettings : [
@@ -184,7 +185,13 @@ Mu2eKinKal : {
       [2.5, 1.0, false, 0 ],
       [2.5, 1.0, false, 0 ]
     ]
-  }
+      StrawMaterialUpdaterSettings : [
+      # ionization location (xi_T), ionization width (xi_T), min N active straws, diag
+      # one entry per StrawMaterialUpdater in MetaIterationSettings (the first T=0 meta-iteration, and the last)
+      [ 0.62, 1.88, 5, 0 ],
+      [ 0.62, 1.88, 5, 0 ]
+    ]
+}
 
   LHSEEDFIT: {
     PrintLevel : 0
@@ -292,7 +299,7 @@ Mu2eKinKal : {
     MinDomainTimeStep : 0.0 # (ns); 0 leaves the BField domain step unbounded
     MetaIterationSettings : [
       # annealing temp, strawhit updater algorithms
-      [ 2.0, "CADSHU" ],
+      [ 2.0, "CADSHU:StrawMaterialUpdater" ],
       [ 1.0, "CADSHU" ],
       [ 0.3, "CADSHU" ],
       [ 0.0, "CADSHU:BkgANNSHU" ],
@@ -300,7 +307,7 @@ Mu2eKinKal : {
       [ 0.0, "CADSHU:DriftANNSHU" ],
       [ 0.0, "CADSHU:DriftANNSHU" ],
       [ 0.0, "CADSHU:BkgANNSHU:DriftANNSHU" ],
-      [ 0.0, "CADSHU:DriftANNSHU" ]
+      [ 0.0, "CADSHU:DriftANNSHU:StrawMaterialUpdater" ]
 
     ]
     CADSHUSettings : [
@@ -345,6 +352,12 @@ Mu2eKinKal : {
       [2.5, 1.0, false, 0 ],
       [2.5, 1.0, false, 0 ]
     ]
+    StrawMaterialUpdaterSettings : [
+      # ionization location (xi_T), ionization width (xi_T), min N active straws, diag
+      # one entry per StrawMaterialUpdater in MetaIterationSettings (the first T=0 meta-iteration, and the last)
+      [ 0.62, 1.88, 5, 0 ],
+      [ 0.62, 1.88, 5, 0 ]
+    ]
 
   }
 
@@ -366,7 +379,8 @@ Mu2eKinKal : {
     ProcessEnds : true
     BCorrTolerance : 1e-4
     MinDomainTimeStep : 0.0 # (ns); 0 leaves the BField domain step unbounded
-    MetaIterationSettings : [ [ 0.0, "" ] ]
+    MetaIterationSettings : [ [ 0.0, "StrawMaterialUpdater" ] ]
+    StrawMaterialUpdaterSettings : [ [ 0.62, 1.88, 5, 0 ] ]
     CADSHUSettings : [ ]
     BkgANNSHUSettings : [ ]
     DriftANNSHUSettings : [ ]

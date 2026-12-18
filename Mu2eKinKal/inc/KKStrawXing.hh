@@ -6,6 +6,7 @@
 #include "KinKal/Detector/ElementXing.hh"
 #include "Offline/Mu2eKinKal/inc/KKStrawHit.hh"
 #include "Offline/Mu2eKinKal/inc/StrawXingUpdater.hh"
+#include "Offline/Mu2eKinKal/inc/StrawMaterialScale.hh"
 #include "Offline/KinKalGeom/inc/KKStrawMaterial.hh"
 #include "Offline/TrackerGeom/inc/Straw.hh"
 #include "Offline/DataProducts/inc/StrawId.hh"
@@ -47,6 +48,13 @@ namespace mu2e {
         if (shptr){
           this->setStrawHitPtr(rhs.strawHitPtr());
         }
+        // copy the state set by the most recent update, so the copy is valid in meta-iterations without updater payloads
+        sxconfig_ = rhs.sxconfig_;
+        varscale_ = rhs.varscale_;
+        active_ = rhs.active_;
+        for(auto const& mxing : rhs.mxings_) mxings_.push_back(mxing); // MaterialXing isn't assignable
+        fparams_ = rhs.fparams_;
+        this->setMaterialScale(rhs.materialScale());
       }
       std::shared_ptr< KinKal::ElementXing<KTRAJ> > clone(CloneContext& context) const override{
         auto rv = std::make_shared< KKStrawXing<KTRAJ> >(*this);
@@ -89,6 +97,8 @@ namespace mu2e {
       auto const& strawHitPtr() const { return shptr_; }
       // allow overwriting the straw hit
       void setHit(KKSTRAWHITPTR& shptr) { shptr_ = shptr; }
+      // set the track-level straw material scale, for crossings added to or copied with a track (see KKTrack)
+      void setStrawMaterialScale(StrawMaterialScale const& smscale) { this->setMaterialScale(smscale); }
     private:
       StrawXingUpdater sxconfig_; // cache of most recent update
       KKSTRAWHITPTR shptr_; // reference to associated StrawHit
@@ -163,6 +173,8 @@ namespace mu2e {
         varscale_ = miconfig.varianceScale();
       else
         varscale_ = 1.0;
+      // track-level straw material scale (see StrawMaterialUpdater), if present; otherwise keep the current scale
+      this->template findMaterialScale<StrawMaterialScale>(miconfig);
     }
     // update the material xings from gas, straw wall, and wire
     smat_.findXings(ca_.tpData(),sxconfig_.nsig_,mxings_,sxconfig_.diag_);

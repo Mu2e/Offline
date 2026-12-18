@@ -467,6 +467,13 @@ CREATE TABLE cal.channelstatus
 GRANT SELECT ON cal.channelstatus TO PUBLIC;
 GRANT INSERT ON cal.channelstatus TO cal_role;
 
+CREATE TABLE cal.baselines
+  (cid INTEGER,
+   roid INTEGER, baseline NUMERIC, threshold NUMERIC,
+   CONSTRAINT cal_baselines_pk PRIMARY KEY (cid,roid) );
+GRANT SELECT ON cal.baselines TO PUBLIC;
+GRANT INSERT ON cal.baselines TO cal_role;
+
 --- archive and adhoc tables
 
 CREATE TABLE cal.cosmicenergycalib

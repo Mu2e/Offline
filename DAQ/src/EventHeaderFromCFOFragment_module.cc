@@ -31,6 +31,7 @@
 #include "Offline/RecoDataProducts/inc/ProtonBunchTime.hh"
 #include "Offline/ProditionsService/inc/ProditionsHandle.hh"
 #include "Offline/DAQConditions/inc/EventTiming.hh"
+#include "Offline/DAQ/inc/FragmentHandles.hh"
 
 // C++
 #include <iostream>
@@ -45,7 +46,7 @@
 #include <vector>
 
 // TRACE
-#include "trace.h"
+#include "TRACE/trace.h"
 #define TRACE_NAME "EventHeaderFromCFOFragment"
 
 namespace art {
@@ -190,13 +191,14 @@ void art::EventHeaderFromCFOFragment::produce(Event& event) {
 
   // Check for the CFO fragment list
   if(!cfoInstance_.empty()) { // select by product instance name only
-    const auto handles = event.getMany<artdaq::Fragments>(art::ProductInstanceNameSelector{cfoInstance_});
+    // Distinct products only: DAQ files can return the same collection once per event builder
+    const auto handles = mu2e::uniqueFragmentHandles(event, art::ProductInstanceNameSelector{cfoInstance_});
     if(handles.size() > 1) {
       throw cet::exception("EventHeaderFromCFOFragment")
-        << "Event " << event.id() << ": " << handles.size() << " fragment collections have product instance name '"
+        << "Event " << event.id() << ": " << handles.size() << " distinct fragment collections have product instance name '"
         << cfoInstance_ << "', expected at most one";
     }
-    if(handles.size() == 1 && handles[0].isValid()) cfoFragmentHandle = handles[0];
+    if(handles.size() == 1) cfoFragmentHandle = handles[0];
   } else { // get this specific collection
     event.getByLabel(cfoTag_, cfoFragmentHandle);
   }

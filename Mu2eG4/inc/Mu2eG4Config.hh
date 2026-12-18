@@ -88,7 +88,11 @@ namespace mu2e {
           Comment("An explicit list of enabled detectors.  Must not be set if enableAllSDs=true.")
       };
 
-      fhicl::Sequence<std::string> sensitiveVolumes {Name("sensitiveVolumes"), {}};
+      fhicl::Sequence<std::string> sensitiveVolumes {Name("sensitiveVolumes"),
+          Comment("Names of any other volumes to record steps in. Each one gets its own StepPointMCCollection;\n"
+                  "its instance name is the volume name without underscores."),
+          std::vector<std::string>{}
+      };
       fhicl::Sequence<std::string> preSimulatedHits {Name("preSimulatedHits"), {}};
 
       // FIXME: why is this necessary?

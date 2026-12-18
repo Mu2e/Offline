@@ -12,6 +12,7 @@ cet_make_library(
       src/KKSHFlag.cc
       src/StrawHitUpdaters.cc
       src/StrawXingUpdater.cc
+      src/StrawMaterialConfig.cc
       src/WHSIterator.cc
       src/WHSMask.cc
       src/WireHitState.cc

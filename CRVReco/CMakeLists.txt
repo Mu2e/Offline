@@ -24,7 +24,6 @@ cet_build_plugin(CrvCalibration art::module
     LIBRARIES REG
       Offline::CRVReco
       art_root_io::TFileService_service
-      ROOT::Tree
       ROOT::Spectrum
 )
 
@@ -117,6 +116,15 @@ cet_build_plugin(CrvTimeOffsets art::module
       Offline::CosmicRayShieldGeom
       Offline::DataProducts
       Offline::GeometryService
+      Offline::RecoDataProducts
+)
+
+cet_build_plugin(CrvSectorTimeOffsets art::module
+    REG_SOURCE src/CrvSectorTimeOffsets_module.cc
+    LIBRARIES REG
+      art_root_io::TFileService_service
+
+      Offline::DataProducts
       Offline::RecoDataProducts
 )
 

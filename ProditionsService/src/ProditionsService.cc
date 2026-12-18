@@ -15,6 +15,7 @@
 
 #include "Offline/CaloConditions/inc/CalSimParamsCache.hh"
 #include "Offline/CaloConditions/inc/CalDAQMapCache.hh"
+#include "Offline/CaloConditions/inc/CalLaserMapCache.hh"
 #include "Offline/CaloConditions/inc/AlignedCalorimeterCache.hh"
 #include "Offline/CaloConditions/inc/CalCalibCache.hh"
 
@@ -89,6 +90,9 @@ ProditionsService::ProditionsService(Parameters const& sTable,
   auto cdc =
       std::make_shared<mu2e::CalDAQMapCache>(_config.calDAQConditions());
   _caches[cdc->name()] = cdc;
+  auto clc =
+      std::make_shared<mu2e::CalLaserMapCache>(_config.calLaserConditions());
+  _caches[clc->name()] = clc;
 //  auto tqc =
 //      std::make_shared<mu2e::TrkQualCatalogCache>(_config.trkQualCatalog());
 //  _caches[tqc->name()] = tqc;

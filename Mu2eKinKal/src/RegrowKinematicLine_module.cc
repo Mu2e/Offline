@@ -54,6 +54,7 @@
 // Mu2eKinKal
 #include "Offline/Mu2eKinKal/inc/KKFit.hh"
 #include "Offline/Mu2eKinKal/inc/KKFitSettings.hh"
+#include "Offline/Mu2eKinKal/inc/StrawMaterialUpdater.hh"
 #include "Offline/Mu2eKinKal/inc/KKTrack.hh"
 #include "Offline/Mu2eKinKal/inc/KKStrawHit.hh"
 #include "Offline/Mu2eKinKal/inc/KKStrawHitCluster.hh"
@@ -156,7 +157,7 @@ namespace mu2e {
 
   RegrowKinematicLine::RegrowKinematicLine(const Parameters& settings) : art::EDProducer(settings),
   debug_(settings().debug()),
-  config_(Mu2eKinKal::makeConfig(settings().fitSettings())),
+  config_(Mu2eKinKal::makeTrackConfig<KTRAJ>(settings().fitSettings())),
   kkfit_(settings().kkfitSettings()),
   kseedcol_T_(consumes<KalSeedCollection>(settings().kalSeedCollection())),
   chcol_T_(consumes<ComboHitCollection>(settings().comboHitCollection())),
@@ -249,7 +250,7 @@ namespace mu2e {
       if(debug_ > 5)static_cast<KinKal::PiecewiseTrajectory<KTRAJ>*>(trajptr.get())->print(std::cout,2);
       if(goodhits){
       // create the KKTrack from these components
-        auto ktrk = std::make_unique<KKTRK>(config_,*kkbf_,kseed.particle(),trajptr,strawhits,strawxings,calohits,paramhits,domains);
+        auto ktrk = std::make_unique<KKTRK>(config_,*kkbf_,kseed.particle(),trajptr,strawhits,strawxings,calohits,paramhits,domains,kseed.strawMaterialScale());
         if(ktrk && ktrk->fitStatus().usable()){
           if(debug_ > 0) std::cout << "RegrowKinematicLine: successful track refit" << std::endl;
           if(uconfig_.schedule().size() > 0)kkfit_.unbiasStrawHits(uconfig_,*ktrk);

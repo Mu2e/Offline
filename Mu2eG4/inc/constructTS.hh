@@ -36,6 +36,7 @@ namespace mu2e {
   void addThermalShieldTorusSection( SimpleConfig const & config, VolumeInfo const& useAsParent, std::vector<double> innerRadii,
                                      std::vector<double> outerRadii, std::vector<double> torusParams,
                                      G4Material* thermalShieldMLIMaterial, G4Material* thermalShieldMidMaterial,
+                                     TorusSection *torsec,
                                      CLHEP::Hep3Vector const& origin, std::string name);
 
   void getBeamPipe(SimpleConfig const& config, AntiLeakRegistry& reg, G4Tubs * &beamPassTub, CLHEP::HepRotation * &turn, CLHEP::Hep3Vector &place);
