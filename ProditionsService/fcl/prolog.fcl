@@ -27,6 +27,7 @@ Proditions : {
    crvCalib : @local::CRVCalib
    simbookkeeper : @local::SimBookkeeper
    calDAQConditions : @local::CalDAQConditions
+   calLaserConditions : @local::CalLaserConditions
    calCalib : @local::CalCalib
    calSimParams : @local::CalSimParams
    alignedCalorimeter : @local::alignedCalorimeter

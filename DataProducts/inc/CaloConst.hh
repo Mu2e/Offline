@@ -22,6 +22,7 @@ public:
   constexpr static uint16_t _nPINDiodPerDisk = 8;
   constexpr static uint16_t _nPINDiodeLaserBox = 4;
   constexpr static uint16_t _nChannelSpares = 4;
+  constexpr static uint16_t _nLaserBundles = 16;
   constexpr static uint16_t _nCrystal = _nCrystalPerDisk * _nDisk;
   constexpr static uint16_t _nCrystalChannel = _nCrystal * _nSiPMPerCrystal;
   constexpr static uint16_t _nCaphriCrystal = 4;
