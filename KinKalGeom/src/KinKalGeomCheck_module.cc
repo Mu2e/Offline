@@ -1,5 +1,5 @@
 //
-// Check the KinKalGeom passive material: (1) no two solid elements (DS shells, passive planes, CRV sectors) share a
+// Check the KinKalGeom passive material: (1) no two solid elements (DS shells, passive planes, concrete slabs, CRV sectors) share a
 // volume and no two passive planes are coplanar, of the same material and thickness, with overlapping or touching
 // footprints, and no line crosses a layer of two CRV sectors; (2) given a GDML file of the G4 geometry, points sampled
 // inside each element lie in G4 volumes of a matching material, the CRV layer spans match the G4 scintillator, and the
@@ -40,15 +40,15 @@
 
 namespace mu2e {
   // Geometry helpers for the check, local to this plugin: the solid elements of the KinKalGeom passive material (DS
-  // shells, passive planes, CRV sectors), their pairwise overlaps, coplanar same-material planes, and straight-line
+  // shells, passive planes, concrete slabs, CRV sectors), their pairwise overlaps, coplanar same-material planes, and straight-line
   // path lengths through them. All positions in detector coordinates.
   namespace KKGeomCheck {
     namespace {
       using KinKal::VEC3;
-      // A solid element: an oriented box or a tube about wdir; a Gauss-plane pair is merged back into its slab
+      // A solid element: an oriented box or a tube about wdir
       struct Element {
         enum Shape { box, tube };
-        enum Kind { dsCylinder, passivePlane, crvSector };
+        enum Kind { dsCylinder, passivePlane, passiveSlab, crvSector };
         std::string name;
         std::string material;   // KinKal material name; the CRV material for sectors
         Kind kind;
@@ -56,7 +56,6 @@ namespace mu2e {
         VEC3 center, udir, vdir, wdir; // wdir is the box normal or the tube axis
         double uhalf = 0, vhalf = 0, whalf = 0; // box half lengths
         double rin = 0, rout = 0;               // tube radii (whalf is the tube half length)
-        std::vector<size_t> planes;             // passiveMaterialPlanes indices this element came from
         int sector = -1;                        // CRV sector index for a crvSector element
         bool inside(VEC3 const& point) const;
         VEC3 sample(std::mt19937& rng) const;   // uniform in the volume
@@ -153,7 +152,7 @@ namespace mu2e {
         return len;
       }
 
-      // DS material cylinders, passive planes and CRV sectors of a KinKalGeom
+      // DS material cylinders, passive planes, concrete slabs and CRV sectors of a KinKalGeom
       Elements elements(KinKalGeom const& kkg) {
         Elements elems;
         if(kkg.DS()){
@@ -185,26 +184,10 @@ namespace mu2e {
           el.vdir = plane.surface_->vDirection();
           el.wdir = plane.surface_->normal();
           el.whalf = 0.5*plane.thickness_;
-          el.planes.push_back(ip);
           if(auto rect = std::dynamic_pointer_cast<KinKal::Rectangle>(plane.surface_)){
             el.shape = Element::box;
             el.uhalf = rect->uHalfLength();
             el.vhalf = rect->vHalfLength();
-            // merge with the next plane if it is the second Gauss plane of the same slab (offset 2t/sqrt(3) along the normal)
-            if(ip+1 < planes.size()){
-              auto const& next = planes[ip+1];
-              auto nrect = std::dynamic_pointer_cast<KinKal::Rectangle>(next.surface_);
-              VEC3 const sep = next.surface_->center() - el.center;
-              double const gauss = 2.0*plane.thickness_/std::sqrt(3.0);
-              if(nrect && next.material_ == plane.material_ && std::fabs(next.thickness_-plane.thickness_) < 1.0e-6
-                  && std::fabs(std::fabs(next.surface_->normal().Dot(el.wdir))-1.0) < 1.0e-9
-                  && std::fabs(nrect->uHalfLength()-el.uhalf) < 1.0e-6 && std::fabs(nrect->vHalfLength()-el.vhalf) < 1.0e-6
-                  && (sep - sep.Dot(el.wdir)*el.wdir).R() < 1.0e-6 && std::fabs(std::fabs(sep.Dot(el.wdir))-gauss) < 1.0e-6){
-                el.center += 0.5*sep;
-                el.whalf = plane.thickness_;
-                el.planes.push_back(++ip);
-              }
-            }
           } else if(auto ann = std::dynamic_pointer_cast<KinKal::Annulus>(plane.surface_)){
             el.shape = Element::tube;
             el.rin = ann->innerRadius();
@@ -212,6 +195,22 @@ namespace mu2e {
           } else {
             continue;
           }
+          elems.push_back(el);
+        }
+        for(auto const& slab : kkg.passiveMaterialSlabs()){
+          Element el;
+          el.name = slab.sid_.name() + "_" + std::to_string(slab.sid_.index());
+          el.material = slab.material_;
+          el.kind = Element::passiveSlab;
+          el.shape = Element::box;
+          el.center = 0.5*(slab.low_ + slab.high_);
+          el.udir = VEC3(1.0,0.0,0.0);
+          el.vdir = VEC3(0.0,1.0,0.0);
+          el.wdir = VEC3(0.0,0.0,1.0);
+          VEC3 const half = 0.5*(slab.high_ - slab.low_);
+          el.uhalf = half.X();
+          el.vhalf = half.Y();
+          el.whalf = half.Z();
           elems.push_back(el);
         }
         if(kkg.CRV()){
