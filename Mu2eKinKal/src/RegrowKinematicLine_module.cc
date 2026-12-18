@@ -93,6 +93,7 @@ namespace mu2e {
     fhicl::OptionalAtom<art::InputTag> kalSeedMCAssns {Name("KalSeedMCAssns"), Comment("Association to KalSeedMC. If set, regrown KalSeeds will be associated with the same KalSeedMC as the original") };
     fhicl::Table<KKFitConfig> kkfitSettings { Name("KKFitSettings") };
     fhicl::Table<KKConfig> fitSettings { Name("RefitSettings") };
+    fhicl::OptionalTable<KKConfig> metaUnbiasSettings { Name("MetaUnbiasSettings"), Comment("Optional schedule used to compute metaunbiased StrawHit residuals (refitting with each hit excluded, re-running the meta-iterations)") };
     fhicl::OptionalTable<KKExtrapConfig> extrapSettings { Name("ExtrapolationSettings") };
   };
 
@@ -144,6 +145,7 @@ namespace mu2e {
       ProditionsHandle<Tracker> alignedTracker_h_;
       std::unique_ptr<KinKal::BFieldMap> kkbf_;
       Config config_; // refit configuration object, containing the fit schedule
+      Config muconfig_; // optional configuration for metaunbiasing hits
       KKFIT kkfit_;
       art::ProductToken<KalSeedCollection> kseedcol_T_;
       art::ProductToken<ComboHitCollection> chcol_T_;
@@ -166,6 +168,11 @@ namespace mu2e {
     produces<KalSeedCollection>();
     if(settings().extrapSettings())extrap_ = make_unique<KKExtrap>(*settings().extrapSettings());
     if(extrap_) extrap_->checkConfig(config_);
+    if(settings().metaUnbiasSettings()){
+      muconfig_ = Mu2eKinKal::makeConfig(*settings().metaUnbiasSettings());
+      if(muconfig_.schedule().size() <= 1)
+        throw cet::exception("RECO")<<"mu2e::RegrowKinematicLine: MetaUnbiasSettings requires a non-empty schedule with at least two iterations" << endl;
+    }
     if( fillMCAssns_){
       consumes<KalSeedMCAssns>(ksmca_T_);
       produces <KalSeedMCAssns>();
@@ -246,6 +253,7 @@ namespace mu2e {
         auto ktrk = std::make_unique<KKTRK>(config_,*kkbf_,kseed.particle(),trajptr,strawhits,strawxings,calohits,paramhits,domains,kseed.strawMaterialScale());
         if(ktrk && ktrk->fitStatus().usable()){
           if(debug_ > 0) std::cout << "RegrowKinematicLine: successful track refit" << std::endl;
+          if(muconfig_.schedule().size() > 0)kkfit_.metaUnbiasStrawHits(muconfig_,*ktrk);
           // extrapolate as requested
           if(extrap_)extrap_->extrapolate(*ktrk);
           // sample the fit as requested
