@@ -38,13 +38,14 @@ ComponentPositions : { # In beam order
         z : 40380.45
     }
     HPGeCrystalEndcapCentre : { # Not referenced by any fcl. Center of the HPGe crystal's
-                                # front face, 5.53 mm (window + air + capsule window) along
-                                # the 45-degree detector axis from the window, which sits at
-                                # x = beam - 40.64 + offset_HPGe (-10), z = 40325.3 + 327.4
-                                # (front shielding right copper lining back) + Z_HPGe (50.431)
-        x : -3958.55
+                                # front face, 5.56 mm (window 1.5 + air 4 + capsule Mylar 0.03
+                                # + capsule Al 0.03) along the 45-degree detector axis from
+                                # the window, which sits at x = beam - 40.64 + offsetX_HPGe
+                                # (-10), z = 40325.3 + 327.4 (front shielding right copper
+                                # lining back) + Z_HPGe (50.431)
+        x : -3958.57
         y : 0.0
-        z : 40707.04
+        z : 40707.06
     }
     LaBr : { # LaBr bore center. Not referenced by any fcl.
         x : -3863.36
@@ -215,6 +216,33 @@ Efficiency : {
     NPhotons : 1e7
     PhotonEnergy : 1.809 # MeV
     OutputFilename : "Efficiency.root"
+}
+
+# PhotonDiskGun_module.cc configurations, used by Offline/STMMC/fcl/ApertureGun.fcl.
+# A parallel +z photon beam, uniform over a disk of the aperture's area on one SSC bore
+# axis. Both radii are inside the downstream bore radius, stm.STM_SSC.r_HPGe_b = r_LaBr_b
+# = 6.985.
+ApertureGunCommon : {
+    module_type : PhotonDiskGun
+    # Midway through the SSC, 2 in (Wdepth_f) past its upstream face, where the bore
+    # steps from r_*_f = 12.7 to r_*_b = 6.985. The step lies outside the disk, so no
+    # photon starts on a volume boundary.
+    z : @local::ComponentPositions.HPGe.z
+    E : 1.809 # MeV
+}
+ApertureGun : {
+    HPGe : {
+        @table::ApertureGunCommon
+        x : @local::ComponentPositions.HPGe.x
+        y : @local::ComponentPositions.HPGe.y
+        radius : 5.64190 # sqrt(100 mm^2 / pi), aperture area 1 cm^2
+    }
+    LaBr : {
+        @table::ApertureGunCommon
+        x : @local::ComponentPositions.LaBr.x
+        y : @local::ComponentPositions.LaBr.y
+        radius : 3.98942 # sqrt(50 mm^2 / pi), aperture area 0.5 cm^2
+    }
 }
 
 END_PROLOG

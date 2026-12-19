@@ -1,0 +1,70 @@
+# Histograms the StepPointMCs in one virtual detector straight from art files into a ROOT
+# file, with no intermediate tree: raw x, y, z, t, momentum and kinetic energy per species,
+# an x-y map, and 1 keV-binned windows around the 1809, 844 and 347 keV photon lines.
+# See Offline/STMMC/src/VirtualDetectorPlots_module.cc.
+#
+#   mu2e -c Offline/STMMC/fcl/VirtualDetectorPlots.fcl -S <catalog of the dataset's files>
+#
+# Defaults to VD101 (*ToVD101 datasets). For VD136 (*ToVD136 datasets), uncomment the VD136
+# block at the end of this file.
+#
+# Original author: Yongyi Wu
+
+#include "Offline/fcl/standardServices.fcl"
+
+process_name: VirtualDetectorPlots
+
+source : {
+  module_type : RootInput
+}
+services : {
+  message : @local::default_message
+  GlobalConstantsService : {
+    inputFile : "Offline/GlobalConstantsService/data/globalConstants_01.txt"
+  }
+}
+physics : {
+  analyzers : {
+    VDPlots : {
+      module_type : VirtualDetectorPlots
+      StepPointMCsTag : "compressDetStepMCsSTM:"
+      SimParticlemvTag : "compressDetStepMCsSTM:"
+      VirtualDetectorId : 101
+      pdgIds : [2112, 22, 11, -11] # neutrons, photons, electrons, positrons
+      # VD101 is a disk of radius 100 on the DS axis (x = -3904); 1 mm bins.
+      XMin : -4014.0
+      XMax : -3794.0
+      YMin : -110.0
+      YMax : 110.0
+      XYBinWidth : 5.0
+      # The VD's faces: 0.02 mm thick (vd.halfLength 0.01), centered at the cradle front
+      # 40325.3 - 15 - 0.01 = 40310.29 (VirtualDetectorMaker). Steps outside are counted in
+      # the summary, not dropped.
+      ZMin : 40310.28
+      ZMax : 40310.30
+      PhotonLines : [1809.0, 844.0, 347.0] # keV
+      PhotonLineHalfWidth : 20.0           # keV
+      PhotonLineBinWidth : 0.2             # keV
+    }
+  }
+  plotPath : [VDPlots]
+  end_paths : [plotPath]
+}
+
+services.TFileService.fileName : "vd_plots.root"
+
+# ---- VD136 instead of VD101 ----
+# VD136 is the hall-wide plane 600 mm upstream of the STM cradle front: a main rectangle
+# x -7713 to -95, y -2311 to 3173.4, plus an alcove tab out to x 2953, y up to 735 (see
+# vd.STMDnStrPlane in STM_v11.txt); 10 mm bins. Its center is 40325.3 - 600 = 39725.3, with
+# no half length subtracted, so its faces are 39725.29 and 39725.31.
+# physics.analyzers.VDPlots.StepPointMCsTag : "compressDetStepMCsSTM136:"
+# physics.analyzers.VDPlots.SimParticlemvTag : "compressDetStepMCsSTM136:"
+# physics.analyzers.VDPlots.VirtualDetectorId : 136
+# physics.analyzers.VDPlots.XMin : -7720.0
+# physics.analyzers.VDPlots.XMax : 2960.0
+# physics.analyzers.VDPlots.YMin : -2320.0
+# physics.analyzers.VDPlots.YMax : 3180.0
+# physics.analyzers.VDPlots.XYBinWidth : 10.0
+# physics.analyzers.VDPlots.ZMin : 39725.29
+# physics.analyzers.VDPlots.ZMax : 39725.31

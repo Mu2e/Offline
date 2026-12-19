@@ -1,0 +1,74 @@
+# Fires photons parallel to +z, uniformly over a disk of the aperture's area (HPGe 1 cm^2,
+# LaBr 0.5 cm^2) on one SSC bore axis, and
+# writes the STMDetTree trees directly from the G4 output, with no intermediate art file.
+# The beam approximates the stopping target ~30 m upstream. Beam settings are in
+# ApertureGun in Offline/STMMC/fcl/prolog.fcl.
+#
+#   mu2e -c Offline/STMMC/fcl/ApertureGun.fcl
+#
+# Defaults to the HPGe bore at 1809 keV. For the LaBr bore or another energy, uncomment the
+# matching lines at the end of this file.
+#
+# Events with no crystal step add no ttree row, so normalize to the number of events run.
+# Original author: Yongyi Wu
+
+#include "Offline/fcl/minimalMessageService.fcl"
+#include "Offline/fcl/standardProducers.fcl"
+#include "Offline/fcl/standardServices.fcl"
+#include "Offline/STMMC/fcl/prolog.fcl"
+
+process_name: ApertureGun
+
+source : {
+  module_type : EmptyEvent
+  maxEvents : 100000
+}
+
+services : @local::Services.Sim
+
+physics : {
+  producers : {
+    generate : @local::ApertureGun.HPGe
+    g4run : @local::g4run
+  }
+
+  analyzers : {
+    STMDetTree : {
+      module_type : STMDetTree
+      StepPointMCsTag  : "g4run:STMDet"
+      SimParticlemvTag : "g4run"
+      # The rest as in Offline/STMMC/fcl/STMDetTree.fcl
+      LaBrRegionXMin : -4000.0
+      LaBrRegionZMin : 40900.0
+      HPGeCoincidenceWindow : 50000.0
+      LaBrCoincidenceWindow : 50.0
+      GroupByTopParentInDetector : false
+      WriteGenealogy : true
+      MinEdep : 0.0
+    }
+  }
+
+  p1 : [generate, g4run]
+  e1 : [STMDetTree]
+  trigger_paths : [p1]
+  end_paths : [e1]
+}
+
+physics.producers.g4run.physics.physicsListName : "QGSP_BERT_EMZ"
+physics.producers.g4run.SDConfig.enableSD : [STMDet]
+
+# Change baseSeed between jobs for independent samples.
+services.SeedService.baseSeed         : 8
+services.SeedService.maxUniqueEngines : 20
+services.TFileService.fileName        : "stmdet_tree.ApertureGun.HPGe.1809keV.root"
+
+# ---- LaBr bore instead of HPGe ----
+# physics.producers.generate : @local::ApertureGun.LaBr
+# services.TFileService.fileName : "stmdet_tree.ApertureGun.LaBr.1809keV.root"
+
+# ---- Photon energy, in MeV. Keep these after the bore choice above, which resets E ----
+# physics.producers.generate.E : 1.809
+# physics.producers.generate.E : 0.844
+# physics.producers.generate.E : 0.347
+# Name the output file to match, e.g.
+# services.TFileService.fileName : "stmdet_tree.ApertureGun.LaBr.844keV.root"
