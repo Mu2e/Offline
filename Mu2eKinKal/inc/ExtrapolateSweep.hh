@@ -51,10 +51,11 @@ namespace mu2e {
     class CaloInnerSupport;
     struct KKCRVSector;
     struct PassiveMaterialSlab;
+    struct TrackerSupport;
   }
   // one surface the sweep can cross
   struct SweepTarget {
-    enum Effect { record=0, cylshell, ipashell, stfoil, planeshell, crvsector, calopanel, calosupport, slabface }; // what a crossing adds to the track
+    enum Effect { record=0, cylshell, ipashell, stfoil, planeshell, crvsector, calopanel, calosupport, slabface, trksupport }; // what a crossing adds to the track
     enum SupportPart { casefront=0, casehole, cfring }; // calorimeter crystal case inner support: where the case is entered or the carbon fiber ring is reached
     enum Reach { radial=0, plane, zplane, zrange, inside }; // when a driving target can still be reached
     static constexpr double inf = std::numeric_limits<double>::max();
@@ -69,10 +70,13 @@ namespace mu2e {
     std::shared_ptr<KinKal::Rectangle> rect_;
     MatEnv::DetMaterial const* mat_ = nullptr;
     double thick_ = 0.0; // material thickness (mm)
+    double elossrms_ = 0.0; // relative rms of the ionization loss from material non-uniformity (see KKShellXing)
     KKGeom::CaloFrontPanelPipes const* pipes_ = nullptr; // calopanel: the thickness depends on where the pipe plane is crossed
     KKGeom::CaloInnerSupport const* support_ = nullptr; // calosupport: the support and the part this target finds
     KKGeom::KKCRVSector const* crvsector_ = nullptr; // crvsector: the material is the fraction of the sector's layers the track crosses
     SupportPart part_ = casefront;
+    KKGeom::TrackerSupport const* trksupport_ = nullptr; // trksupport: the rings, crossed with ringmat_, and the rest of the support as a shell with mat_
+    MatEnv::DetMaterial const* ringmat_ = nullptr;
     KKGeom::PassiveMaterialSlab const* slab_ = nullptr; // slabface: the passive material slab whose face this is; KKExtrap pairs where the track enters and leaves it
     unsigned maxcross_ = 1; // crossings kept per sweep, 0 for no limit
     int group_ = -1; // targets in a group keep only the first crossing of any of them

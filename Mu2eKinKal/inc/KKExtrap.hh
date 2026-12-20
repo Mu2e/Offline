@@ -73,7 +73,7 @@ namespace mu2e {
       double btol_, intertol_, maxdt_, maxdtstep_, minv_;
       double nearfrac_, crvnearfrac_; // near-miss bounds fractions for material targets (see ExtrapolateSweep), 0 to disable
       double stcovmincos_; // minimum |cos| for the ST foil covariance projection (see SweepTarget::covmincos_)
-      bool backToTracker_, extrapolateOPA_, toTrackerPerimeter_, upstream_, toCRV_;
+      bool backToTracker_, extrapolateOPA_, toTrackerPerimeter_, upstream_, toCRV_, toTrackerSupport_;
       bool toCaloD0_, toCaloD1_, toCaloMaterial_;
       bool localref_; // upstream extrapolated LoopHelix pieces reference t0 and phi0 to their own z (ExtrapolateSweep::setLocalReference)
       // nominal literal like the hard-coded KinKalGeom IPA surface (KinKalGeomMaker::makeDS); TODO: take it from the geometry service.
@@ -81,6 +81,7 @@ namespace mu2e {
       double ipathick_ = 0.511; // ipa thickness (mm)
       static constexpr unsigned maxCrossings_ = 1000; // per sweep, against endless reflection loops
       static constexpr double dsShellMinCos_ = 0.1; // thin-shell approximation: skip near-tangent DS shell crossings
+      static constexpr double supportMinCos_ = 0.1; // as the DS shells; a fitted track crosses the support shell with |cos| above ~0.3
       static constexpr double ipaMinCos_ = 0.1; // as the DS shells; no truth IPA crossing on CE has |cos| < 0.2
       static constexpr double stFoilMinCos_ = 0.02; // no truth foil crossing on CE has |cos| < 0.02; the thin-foil path is then 50x the thickness
   };
@@ -100,6 +101,7 @@ namespace mu2e {
     toTrackerPerimeter_(extrapconfig.ToTrackerPerimeter()),
     upstream_(extrapconfig.Upstream()),
     toCRV_(extrapconfig.ToCRV()),
+    toTrackerSupport_(extrapconfig.ToTrackerSupport()),
     toCaloD0_(extrapconfig.ToCaloD0()),
     toCaloD1_(extrapconfig.ToCaloD1()),
     toCaloMaterial_(extrapconfig.ToCaloMaterial()),
@@ -200,6 +202,28 @@ namespace mu2e {
       tgts.push_back(front);
       auto back = face("TT_Back",trk.backPtr().get());
       tgts.push_back(back);
+    }
+    // passive tracker support outside the straws, both directions: the fit ends at the last straw, inside it. The rings and the rest
+    // of the support are crossed on separate cylinders, so that each material crossing starts its own trajectory piece
+    if(toTrackerSupport_ && kkg_h->tracker()->support()){
+      auto const& sup = *kkg_h->tracker()->support();
+      for(auto const& cyl : {sup.ringSurface_,sup.surface_}){
+        SweepTarget tg;
+        tg.effect_ = cyl == sup.ringSurface_ ? SweepTarget::trksupport : SweepTarget::cylshell;
+        tg.reach_ = SweepTarget::radial;
+        tg.sid_ = sup.sid_;
+        tg.surf_ = cyl.get();
+        tg.cyl_ = cyl;
+        tg.mat_ = &*kkmat_h->material(sup.material_);
+        tg.thick_ = sup.thickness_;
+        tg.elossrms_ = sup.elossRms_;
+        tg.trksupport_ = &sup;
+        tg.ringmat_ = &*kkmat_h->material(sup.ringMaterial_);
+        tg.mincos_ = std::max(minv_,supportMinCos_);
+        tg.rmax_ = sup.surface_->radius() + 0.5*sup.thickness_;
+        tg.nearfrac_ = nearfrac_;
+        tgts.push_back(tg);
+      }
     }
     // upstream: IPA, ST foils, TSDA (ends the sweep), OPA, and optionally the tracker entrance after a reflection
     if(updir && upstream_){
@@ -536,7 +560,7 @@ namespace mu2e {
     switch(tg.effect_) {
       case SweepTarget::cylshell:
       case SweepTarget::ipashell: {
-        auto shell = std::make_shared<KKShellXing<KTRAJ,KinKal::Cylinder>>(tg.cyl_,tg.sid_,*tg.mat_,inter,reftrajptr,tg.thick_,intertol_);
+        auto shell = std::make_shared<KKShellXing<KTRAJ,KinKal::Cylinder>>(tg.cyl_,tg.sid_,*tg.mat_,inter,reftrajptr,tg.thick_,intertol_,tg.elossrms_);
         if(!near && rangesOut(*shell,tdir)) return rangeOut(ktrk,tg,inter);
         if(tg.effect_ == SweepTarget::cylshell) ktrk.addMaterialCylXing(shell,tdir);
         else ktrk.addIPAXing(shell,tdir);
@@ -559,6 +583,25 @@ namespace mu2e {
         auto shell = std::make_shared<KKShellXing<KTRAJ,KinKal::Rectangle>>(tg.rect_,tg.sid_,*tg.mat_,inter,reftrajptr,thick,intertol_);
         if(!near && rangesOut(*shell,tdir)) return rangeOut(ktrk,tg,inter);
         ktrk.addCRVXing(shell,tdir);
+        return true;
+      }
+      case SweepTarget::trksupport: {
+        // the rings the straight line through the crossing meets, as one volume crossing with their summed path, placed here
+        if(near) return true;
+        double sentry(0.0);
+        int first(-1);
+        double const path = tg.trksupport_->ringPath(inter.pos_,KinKal::timeDirSign(tdir)*inter.pdir_,sentry,first);
+        if(path <= intertol_) return true;
+        auto xing = std::make_shared<KKVolumeXing<KTRAJ>>(SurfaceId(SurfaceIdEnum::TT_Support,first+1),*tg.ringmat_,inter,reftrajptr,path,tdir);
+        auto const veff = xing->volumeEffects();
+        if(tdir == TimeDir::forwards && veff.range >= 0.0){
+          // forwards in time from the first ring entry, and no later than this crossing
+          KinKal::Intersection stop(inter);
+          stop.time_ = inter.time_ + std::min(0.0,sentry + veff.range)/reftrajptr->speed(inter.time_);
+          stop.pos_ = ktrk.fitTraj().position3(stop.time_);
+          return rangeOut(ktrk,tg,stop);
+        }
+        ktrk.addMaterialVolumeXing(xing,tdir);
         return true;
       }
       case SweepTarget::record:

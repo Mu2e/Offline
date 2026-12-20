@@ -60,6 +60,17 @@ DSShieldAl 2.700000 0.0 0.0 +1 100.0e-2 Aluminum 0 24.01000 106.40000 -30 20.0 1
 # 3.2032, scaled to the geometric thickness as CRVModule is. Reproduces the true z-avg t/X0 = 0.473.
 DSCoilMix 3.203230 0.0 0.0 +2 0.73227 Aluminum 0 0.26773 NbTi 1 -10 -20 -30 20.0 1.0 solid
 StainlessSteel 8.02 0.0 0.0 +5 0.02 Manganese 0 0.01 Silicon 0 0.19 Chromium 0 0.1 Nickel 0 0.68 Iron 0 -10 -20 -30 20.0 1.0 solid
+# The passive tracker support outside the straws (Mu2eG4/geom/tracker_v7.txt, detailedv0) for the KinKalGeom TT_Support crossings.
+# Areal density per radial crossing, averaged over z (-1631..+1639 mm) and azimuth: 22.58 g/cm2, of which 13.59 is the BronzeC938
+# rings (17 mid rings, 19.05 mm, r 701-810; 2 end rings, 50.8 mm, r 701-819), crossed along their chords (material as in
+# Mu2eG4/src/ConstructMaterials.cc). TrackerSupportRest is the other 8.99 g/cm2 as ONE effective material for the shell from the
+# ring inner radius to TT_Outer (701-850.1 mm, 14.91 cm): 5.82 Al6061 (per panel: centre plate, outer ring, cover) + 1.56 Al7075
+# (beams) + 0.74 TrackerManifold (inner rings) + 0.43 Electronics + 0.44 services (mostly Cu); mass fractions by element from those,
+# density = 8.99 g/cm2 / 14.91 cm. Thick passive absorbers: the Bethe-Bloch mean, which reproduces the mean truth loss between the two
+# TT_Outer crossings of Run 2 cosmic muons above 1 GeV/c to 4% for the whole support. The panel plates make the rest non-uniform
+# along z: per crossing of Run 2 cosmic muons its relative rms is 0.38 (0.63 for |u_z| < 0.2, 0.17 above 0.6), added to the straggling.
+BronzeC938 9.40 0.0 0.0 +6 0.76 Copper 0 0.145 Lead 0 0.069 Tin 0 0.01 Nickel 0 0.008 Zinc 0 0.008 Antimony 0 -10 -20 -30 20.0 1.0 solid bethemean
+TrackerSupportRest 0.602776 0.0 0.0 +7 0.87590 Aluminum 0 0.08114 Copper 0 0.01739 Carbon 0 0.01658 Chlorine 0 0.00492 Silicon 0 0.00244 Hydrogen 0 0.00163 Gold 0 -10 -20 -30 20.0 1.0 solid bethemean
 # Concrete definitions translated from Mu2eG4/src/ConstructMaterials.cc.
 # Trailing bethemean: thick passive absorbers use KinKal's unrestricted Bethe-Bloch mean (v3.7.0+).
 CONCRETE_MARS 2.35 0.0 0.0 +9 0.006 Hydrogen 0 0.030 Carbon 0 0.500 Oxygen 0 0.010 Sodium 0 0.030 Aluminum 0 0.200 Silicon 0 0.010 Potasium 0 0.200 Calcium 0 0.014 Iron 0 -10 -20 -30 20.0 1.0 solid bethemean
