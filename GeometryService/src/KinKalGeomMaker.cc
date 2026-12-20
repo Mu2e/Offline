@@ -636,7 +636,6 @@ namespace mu2e {
     VEC3 const hvec(half[0],half[1],half[2]);
     slab.low_ = center - hvec;
     slab.high_ = center + hvec;
-    slab.normalAxis_ = normalAxis;
     slab.material_ = material;
     // faces with outward normals; the Rectangle v direction is normal x u, along the third axis
     for(int axis = 0; axis < 3; ++axis){

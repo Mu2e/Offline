@@ -758,7 +758,6 @@ namespace {
       target.rect_ = face;
       target.reach_ = SweepTarget::plane;
       target.maxcross_ = 0;
-      target.slab_ = 0;
       targets.push_back(target);
     }
     double const sgn = dir == TimeDir::forwards ? 1.0 : -1.0;

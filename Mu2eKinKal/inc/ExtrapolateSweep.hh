@@ -50,6 +50,7 @@ namespace mu2e {
     class CaloFrontPanelPipes;
     class CaloInnerSupport;
     struct KKCRVSector;
+    struct PassiveMaterialSlab;
   }
   // one surface the sweep can cross
   struct SweepTarget {
@@ -72,7 +73,7 @@ namespace mu2e {
     KKGeom::CaloInnerSupport const* support_ = nullptr; // calosupport: the support and the part this target finds
     KKGeom::KKCRVSector const* crvsector_ = nullptr; // crvsector: the material is the fraction of the sector's layers the track crosses
     SupportPart part_ = casefront;
-    int slab_ = -1; // slabface: the KinKalGeom passive material slab whose face this is; KKExtrap pairs where the track enters and leaves it
+    KKGeom::PassiveMaterialSlab const* slab_ = nullptr; // slabface: the passive material slab whose face this is; KKExtrap pairs where the track enters and leaves it
     unsigned maxcross_ = 1; // crossings kept per sweep, 0 for no limit
     int group_ = -1; // targets in a group keep only the first crossing of any of them
     bool drives_ = true; // keep extending while this target is reachable

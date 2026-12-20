@@ -56,7 +56,7 @@ namespace mu2e {
       // whether the track is inside a passive material slab, when it entered, and when it last left
       struct SlabState { bool inside_ = false; double entry_ = 0.0; double exit_ = std::numeric_limits<double>::quiet_NaN();
         double stop_ = std::numeric_limits<double>::quiet_NaN(); SweepTarget const* tg_ = nullptr; }; // stop_: where a particle entering forwards stops if it doesn't leave first
-      using SlabStates = std::map<int,SlabState>;
+      using SlabStates = std::map<KKGeom::PassiveMaterialSlab const*,SlabState>;
       template <class KTRAJ> void sweep(KKTrack<KTRAJ>& ktrk, SweepTargetCollection const& tgts, TimeDir tdir, double t0, bool updir) const;
       template <class KTRAJ> void addFailure(KKTrack<KTRAJ>& ktrk, TimeDir tdir, std::string const& reason) const;
       template <class KTRAJ> bool rangeOut(KKTrack<KTRAJ>& ktrk, SweepTarget const& tg, KinKal::Intersection const& inter) const;
@@ -308,7 +308,7 @@ namespace mu2e {
           tg.surf_ = face.get();
           tg.rect_ = face;
           tg.mat_ = &*kkmat_h->material(slabs[islab].material_);
-          tg.slab_ = static_cast<int>(islab);
+          tg.slab_ = &slabs[islab];
           tg.maxcross_ = 0;
           plane(tg,*face);
           tgts.push_back(tg);
@@ -592,8 +592,7 @@ namespace mu2e {
   // forwards direction where it stops.
   template <class KTRAJ> bool KKExtrap::slabCrossing(KKTrack<KTRAJ>& ktrk, SweepTarget const& tg, KinKal::Intersection const& inter,
       TimeDir tdir, SlabStates& slabs) const {
-    GeomHandle<mu2e::KinKalGeom> kkg_h;
-    auto const& slab = kkg_h->passiveMaterialSlabs().at(tg.slab_);
+    auto const& slab = *tg.slab_;
     if(debug_ > 0) std::cout << "KKExtrap: " << (tdir == TimeDir::forwards ? "forwards " : "backwards ") << tg.sid_ << " face " << inter << std::endl;
     double const sgn = KinKal::timeDirSign(tdir);
     VEC3 const dir = sgn*inter.pdir_; // direction of motion in the sweep
@@ -653,7 +652,7 @@ namespace mu2e {
 
   // A particle that entered a slab forwards and stops before the next crossing (or before the sweep ends at time) ranges out where it stops.
   template <class KTRAJ> bool KKExtrap::slabStop(KKTrack<KTRAJ>& ktrk, SlabStates& slabs, double time) const {
-    for(auto& [islab,state] : slabs){
+    for(auto& [slab,state] : slabs){
       if(!state.inside_ || !std::isfinite(state.stop_) || state.stop_ >= time) continue;
       auto const& ftraj = ktrk.fitTraj();
       KinKal::Intersection stop;
