@@ -225,23 +225,24 @@ Efficiency : {
 ApertureGunCommon : {
     module_type : PhotonDiskGun
     # Midway through the SSC, 2 in (Wdepth_f) past its upstream face, where the bore
-    # steps from r_*_f = 12.7 to r_*_b = 6.985. The step lies outside the disk, so no
-    # photon starts on a volume boundary.
+    # steps from r_*_f = 12.7 to r_*_b = 6.985. This plane is the downstream face of the
+    # counterbore volumes AirHole_HPGePV and AirHole_LaBrPV (radius r_*_f, constructSTM.cc),
+    # which cover the whole disk, so every photon starts on that boundary.
     z : @local::ComponentPositions.HPGe.z
     E : 1.809 # MeV
 }
-ApertureGun : {
+ApertureGun : { # size per docdb 58866
     HPGe : {
         @table::ApertureGunCommon
         x : @local::ComponentPositions.HPGe.x
         y : @local::ComponentPositions.HPGe.y
-        radius : 5.64190 # sqrt(100 mm^2 / pi), aperture area 1 cm^2
+        radius : 3.98942 # sqrt(50 mm^2 / pi), aperture area 0.5 cm^2
     }
     LaBr : {
         @table::ApertureGunCommon
         x : @local::ComponentPositions.LaBr.x
         y : @local::ComponentPositions.LaBr.y
-        radius : 3.98942 # sqrt(50 mm^2 / pi), aperture area 0.5 cm^2
+        radius : 5.64190 # sqrt(100 mm^2 / pi), aperture area 1 cm^2
     }
 }
 

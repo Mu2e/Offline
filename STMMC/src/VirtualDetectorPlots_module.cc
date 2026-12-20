@@ -145,7 +145,7 @@ namespace mu2e {
         if (hists.count(pdg))
           throw cet::exception("VirtualDetectorPlots") << "pdgId " << pdg << " is listed twice in pdgIds.";
         // Neutrons reach much higher momenta than photons and electrons.
-        const bool neutron = (pdg == 2112);
+        const bool neutron = (pdg == 2112); // PDGCode::n0
         const double pMax = neutron ? 500. : 8.;     // MeV/c
         const double ekMax = neutron ? 100. : 16.;   // MeV
         const int ekBins = neutron ? 10000 : 16000;  // 10 keV and 1 keV
@@ -166,7 +166,7 @@ namespace mu2e {
         h.pTot   = dir.make<TH1D>("h_pTot",   ";|p| [MeV/c];steps", 2000, 0., pMax);
         h.Ek     = dir.make<TH1D>("h_Ek",     ";E_{k} [MeV];steps", ekBins, 0., ekMax);
         h.yx     = dir.make<TH2D>("h2_y_vs_x", ";x [mm];y [mm]", nx, xLo, xHi, ny, yLo, yHi);
-        if (pdg == 22) {
+        if (pdg == 22) { // PDGCode::gamma
           for (double line : photonLines) {
             const double lo = line - lineHW;
             const int n = nBins(lo, line + lineHW, lineW, "photon line window");

@@ -1,6 +1,7 @@
 # Histograms the StepPointMCs in one virtual detector straight from art files into a ROOT
-# file, with no intermediate tree: raw x, y, z, t, momentum and kinetic energy per species,
-# an x-y map, and 1 keV-binned windows around the 1809, 844 and 347 keV photon lines.
+# file, with no intermediate tree: raw x, y, t, momentum and kinetic energy per species,
+# an x-y map, and PhotonLineBinWidth-binned windows around the PhotonLines photon lines.
+# z is not plotted; its extent is reported in the endJob summary.
 # See Offline/STMMC/src/VirtualDetectorPlots_module.cc.
 #
 #   mu2e -c Offline/STMMC/fcl/VirtualDetectorPlots.fcl -S <catalog of the dataset's files>
@@ -31,7 +32,7 @@ physics : {
       SimParticlemvTag : "compressDetStepMCsSTM:"
       VirtualDetectorId : 101
       pdgIds : [2112, 22, 11, -11] # neutrons, photons, electrons, positrons
-      # VD101 is a disk of radius 100 on the DS axis (x = -3904); 1 mm bins.
+      # VD101 is a disk of radius 100 on the DS axis (x = -3904); XYBinWidth bins.
       XMin : -4014.0
       XMax : -3794.0
       YMin : -110.0
