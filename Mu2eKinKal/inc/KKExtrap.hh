@@ -27,6 +27,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 namespace mu2e {
   using KinKal::VEC3;
   using KinKal::TimeDir;
@@ -65,6 +66,9 @@ namespace mu2e {
           TimeDir tdir, SupportEntries& entries) const;
       template <class KTRAJ> bool slabCrossing(KKTrack<KTRAJ>& ktrk, SweepTarget const& tg, KinKal::Intersection const& inter, TimeDir tdir, SlabStates& slabs) const;
       template <class KTRAJ> bool slabStop(KKTrack<KTRAJ>& ktrk, SlabStates& slabs, double time) const;
+      // a time interval the trajectory spends inside tracker support ring ring_
+      struct RingInterval { double begin_ = 0.0, end_ = 0.0; int ring_ = -1; };
+      template <class KTRAJ> std::vector<RingInterval> ringIntervals(KTRAJ const& traj, KKGeom::TrackerSupport const& sup, double time) const;
       // material can only be added on the end piece; false (and the direction ends) if the crossing at 'time' isn't owned by it
       template <class KTRAJ> bool endPieceOwns(KKTrack<KTRAJ>& ktrk, SurfaceId const& sid, double time, TimeDir tdir) const;
       template <class KTRAJ> bool reflect(ExtrapolateSweep& xs, KinKal::ParticleTrajectory<KTRAJ> const& ftraj, TimeDir tdir) const;
@@ -586,19 +590,28 @@ namespace mu2e {
         return true;
       }
       case SweepTarget::trksupport: {
-        // the rings the straight line through the crossing meets, as one volume crossing with their summed path, placed here
+        // the rings the trajectory passes through around this crossing (ringIntervals), as one volume crossing with their summed path, placed here
         if(near) return true;
-        double sentry(0.0);
-        int first(-1);
-        double const path = tg.trksupport_->ringPath(inter.pos_,KinKal::timeDirSign(tdir)*inter.pdir_,sentry,first);
+        auto const segs = ringIntervals(*reftrajptr,*tg.trksupport_,inter.time_);
+        double const speed = reftrajptr->speed(inter.time_);
+        double path(0.0);
+        for(auto const& seg : segs) path += (seg.end_ - seg.begin_)*speed;
         if(path <= intertol_) return true;
+        int const first = tdir == TimeDir::forwards ? segs.front().ring_ : segs.back().ring_;
         auto xing = std::make_shared<KKVolumeXing<KTRAJ>>(SurfaceId(SurfaceIdEnum::TT_Support,first+1),*tg.ringmat_,inter,reftrajptr,path,tdir);
         auto const veff = xing->volumeEffects();
         if(tdir == TimeDir::forwards && veff.range >= 0.0){
-          // forwards in time from the first ring entry, and no later than this crossing
+          // where the path in the rings, in time order, reaches the range
+          double left = veff.range/speed, tstop = segs.back().end_;
+          for(auto const& seg : segs){
+            if(seg.end_ - seg.begin_ >= left){ tstop = seg.begin_ + left; break; }
+            left -= seg.end_ - seg.begin_;
+          }
+          auto const& ftraj = ktrk.fitTraj();
           KinKal::Intersection stop(inter);
-          stop.time_ = inter.time_ + std::min(0.0,sentry + veff.range)/reftrajptr->speed(inter.time_);
-          stop.pos_ = ktrk.fitTraj().position3(stop.time_);
+          stop.time_ = std::clamp(tstop,ftraj.range().begin(),ftraj.range().end());
+          stop.pos_ = ftraj.position3(stop.time_);
+          stop.pdir_ = ftraj.direction(stop.time_);
           return rangeOut(ktrk,tg,stop);
         }
         ktrk.addMaterialVolumeXing(xing,tdir);
@@ -691,6 +704,63 @@ namespace mu2e {
     }
     ktrk.addMaterialVolumeXing(xing,tdir);
     return true;
+  }
+
+  // The passage through the support rings of a trajectory crossing the ring cylinder at 'time': from where it entered the radial span of the
+  // rings to where it leaves it, or to midway to a neighbouring crossing of the cylinder, which owns the rest. Walked along the trajectory in
+  // steps well below the ring width, each ring boundary found by bisection. Returns the intervals inside a ring, in time order.
+  template <class KTRAJ> std::vector<KKExtrap::RingInterval> KKExtrap::ringIntervals(KTRAJ const& traj, KKGeom::TrackerSupport const& sup, double time) const {
+    static constexpr double step = 2.0; // mm
+    static constexpr double maxPath = 3000.0; // mm along the trajectory in each direction; only a looper inside the span goes further
+    static constexpr int nBisect = 30;
+    double const dt = step/traj.speed(time);
+    double const rcyl = sup.ringSurface_->radius();
+    auto rho = [&traj](double t){ return traj.position3(t).Rho(); };
+    auto ringAt = [&traj,&sup](double t){ return sup.ringAt(traj.position3(t)); };
+    // the time between ta and tb where pred changes, pred(ta) != pred(tb)
+    auto bisect = [](double ta, double tb, auto const& pred){
+      bool const pa = pred(ta);
+      for(int i = 0; i < nBisect; ++i){
+        double const tm = 0.5*(ta + tb);
+        if(pred(tm) == pa) ta = tm; else tb = tm;
+      }
+      return 0.5*(ta + tb);
+    };
+    double lim[2] = {time,time};
+    for(int idir = 0; idir < 2; ++idir){
+      double const sgn = idir == 0 ? -1.0 : 1.0;
+      bool const outside = rho(time + 0.5*sgn*dt) > rcyl; // the side of the cylinder the trajectory is on, leaving the crossing this way
+      double t = time;
+      for(int istep = 0; istep*step < maxPath; ++istep){
+        double const tn = t + sgn*dt;
+        double const r = rho(tn);
+        lim[idir] = tn;
+        if(r <= sup.rmin_ || r >= sup.rmax_) break;
+        if((r > rcyl) != outside){
+          lim[idir] = 0.5*(time + bisect(t,tn,[&rho,rcyl](double tt){ return rho(tt) > rcyl; }));
+          break;
+        }
+        t = tn;
+      }
+    }
+    std::vector<RingInterval> segs;
+    int const nstep = std::max(1,static_cast<int>(std::ceil((lim[1] - lim[0])/dt)));
+    double const h = (lim[1] - lim[0])/nstep;
+    double ta = lim[0];
+    int ra = ringAt(ta);
+    if(ra >= 0) segs.push_back({ta,ta,ra});
+    for(int istep = 1; istep <= nstep; ++istep){
+      double const tb = lim[0] + istep*h;
+      int const rb = ringAt(tb);
+      if((ra >= 0) != (rb >= 0)){
+        double const tx = bisect(ta,tb,[&ringAt](double tt){ return ringAt(tt) >= 0; });
+        if(rb >= 0) segs.push_back({tx,tx,rb});
+        else segs.back().end_ = tx;
+      }
+      ta = tb; ra = rb;
+    }
+    if(ra >= 0) segs.back().end_ = lim[1];
+    return segs;
   }
 
   // A particle that entered a slab forwards and stops before the next crossing (or before the sweep ends at time) ranges out where it stops.
