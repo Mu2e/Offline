@@ -1,5 +1,5 @@
-# Fires photons parallel to +z, uniformly over a disk of the aperture's area (HPGe 1 cm^2,
-# LaBr 0.5 cm^2) on one SSC bore axis, and
+# Fires photons parallel to +z, uniformly over a disk of the aperture's area (HPGe 0.5 cm^2,
+# LaBr 1.0 cm^2) on one SSC bore axis, and
 # writes the STMDetTree trees directly from the G4 output, with no intermediate art file.
 # The beam approximates the stopping target ~30 m upstream. Beam settings are in
 # ApertureGun in Offline/STMMC/fcl/prolog.fcl.
