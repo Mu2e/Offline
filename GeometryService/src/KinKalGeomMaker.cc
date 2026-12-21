@@ -270,6 +270,7 @@ namespace mu2e {
     // passive support outside the straws (detailedv0): the stiffening rings, crossed on a cylinder inside all of them, and the rest as one
     // shell from the ring inner radius to TT_Outer over the ring z range; the TrackerSupportRest density is its areal density over that thickness
     static constexpr double restThickness = 149.1; // mm, the shell thickness the TrackerSupportRest density in MaterialsList.data assumes
+    // other geometries (rings of several materials, no shared ring radius, another shell thickness) get no support
     std::optional<KKGeom::TrackerSupport> support;
     auto const& g4t = *tracker.g4Tracker();
     auto const& rings = g4t.getSupportStructure().stiffRings();
@@ -277,14 +278,14 @@ namespace mu2e {
       KKGeom::TrackerSupport sup;
       sup.sid_ = SurfaceId(SurfaceIdEnum::TT_Support);
       sup.material_ = "TrackerSupportRest";
-      sup.elossRms_ = 0.38; // per crossing, Run 2 cosmic muons through the z-map of the non-brass support (see MaterialsList.data)
+      sup.elossRms_ = 0.38; // per crossing, Run 2 cosmic muons through the z structure of the non-brass support only (see MaterialsList.data)
       sup.ringMaterial_ = rings.front().materialName();
       double zlo(std::numeric_limits<double>::max()), zhi(-std::numeric_limits<double>::max());
       double rin(std::numeric_limits<double>::max()), rinmax(0.0), routmin(std::numeric_limits<double>::max()), routmax(0.0);
+      bool onematerial(true);
       for(auto const& ring : rings){
         auto const& tubs = ring.tubsParams();
-        if(ring.materialName() != sup.ringMaterial_)
-          throw cet::exception("GEOM") << "KinKalGeomMaker: tracker support rings of different materials " << sup.ringMaterial_ << " " << ring.materialName() << std::endl;
+        if(ring.materialName() != sup.ringMaterial_) onematerial = false;
         double zring = ring.position().z() - g4t.z0();
         sup.rings_.push_back({tubs.innerRadius(),tubs.outerRadius(),zring-tubs.zHalfLength(),zring+tubs.zHalfLength(),tubs.phi0(),tubs.phiMax()});
         zlo = std::min(zlo,zring - tubs.zHalfLength());
@@ -294,18 +295,16 @@ namespace mu2e {
         routmin = std::min(routmin,tubs.outerRadius());
         routmax = std::max(routmax,tubs.outerRadius());
       }
-      if(rinmax >= routmin) throw cet::exception("GEOM") << "KinKalGeomMaker: tracker support rings share no radius" << std::endl;
       sup.thickness_ = orvd - rin;
-      if(std::abs(sup.thickness_ - restThickness) > 0.05)
-        throw cet::exception("GEOM") << "KinKalGeomMaker: the tracker support shell is " << sup.thickness_ << " mm thick, but the TrackerSupportRest density assumes "
-          << restThickness << " mm" << std::endl;
-      sup.rmin_ = rin;
-      sup.rmax_ = routmax;
-      VEC3 const center(0.0,0.0,0.5*(zlo+zhi));
-      sup.surface_ = std::make_shared<Cylinder>(VEC3(0.0,0.0,1.0),center,rin + 0.5*sup.thickness_,0.5*(zhi-zlo));
-      sup.ringSurface_ = std::make_shared<Cylinder>(VEC3(0.0,0.0,1.0),center,0.5*(rinmax+routmin),0.5*(zhi-zlo));
-      kkg_->map_.emplace(std::make_pair(sup.sid_,std::static_pointer_cast<Surface>(sup.surface_)));
-      support = sup;
+      if(onematerial && rinmax < routmin && std::abs(sup.thickness_ - restThickness) <= 0.05){
+        sup.rmin_ = rin;
+        sup.rmax_ = routmax;
+        VEC3 const center(0.0,0.0,0.5*(zlo+zhi));
+        sup.surface_ = std::make_shared<Cylinder>(VEC3(0.0,0.0,1.0),center,rin + 0.5*sup.thickness_,0.5*(zhi-zlo));
+        sup.ringSurface_ = std::make_shared<Cylinder>(VEC3(0.0,0.0,1.0),center,0.5*(rinmax+routmin),0.5*(zhi-zlo));
+        kkg_->map_.emplace(std::make_pair(sup.sid_,std::static_pointer_cast<Surface>(sup.surface_)));
+        support = sup;
+      }
     }
     // construct the tracker object
     kkg_->tracker_ = std::make_unique<KKGeom::Tracker>(outer,inner,front,mid,back,support);

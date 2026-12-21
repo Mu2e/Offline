@@ -74,6 +74,7 @@ namespace mu2e {
       template <class KTRAJ> bool reflect(ExtrapolateSweep& xs, KinKal::ParticleTrajectory<KTRAJ> const& ftraj, TimeDir tdir) const;
       int debug_;
       mutable std::atomic<unsigned> nRangedOut_{0}, nNotTruncated_{0}; // counted in rangeOut, reported by printSummary
+      mutable std::atomic<bool> warnedNoSupport_{false}; // ToTrackerSupport on a geometry without a tracker support model is reported once
       double btol_, intertol_, maxdt_, maxdtstep_, minv_;
       double nearfrac_, crvnearfrac_; // near-miss bounds fractions for material targets (see ExtrapolateSweep), 0 to disable
       double stcovmincos_; // minimum |cos| for the ST foil covariance projection (see SweepTarget::covmincos_)
@@ -209,6 +210,8 @@ namespace mu2e {
     }
     // passive tracker support outside the straws, both directions: the fit ends at the last straw, inside it. The rings and the rest
     // of the support are crossed on separate cylinders, so that each material crossing starts its own trajectory piece
+    if(toTrackerSupport_ && !kkg_h->tracker()->support() && !warnedNoSupport_.exchange(true))
+      std::cout << "mu2e::KKExtrap WARNING: ToTrackerSupport is set, but KinKalGeom has no tracker support model for this geometry; the support is skipped" << std::endl;
     if(toTrackerSupport_ && kkg_h->tracker()->support()){
       auto const& sup = *kkg_h->tracker()->support();
       for(auto const& cyl : {sup.ringSurface_,sup.surface_}){
