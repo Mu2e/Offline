@@ -18,6 +18,8 @@ namespace mu2e {
     SHCOL hits;
     hits.reserve(shcluster.strawHits().size());
     for(auto& shptr : shcluster.strawHits()){
+      // excluded hits must not influence the states of the other hits
+      if(shptr->excluded())continue;
       if(shptr->hitState().updateable(StrawHitUpdaters::Chi2) || ( shptr->hitState().usable() && shptr->hitState().isIn(unfreeze_))) hits.push_back(shptr);
     }
     // make sure this cluster meets the requirements for updating
