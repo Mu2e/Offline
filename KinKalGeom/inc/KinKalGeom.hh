@@ -17,7 +17,7 @@
 #include "KinKal/Geometry/Plane.hh"
 #include "KinKal/Geometry/Rectangle.hh"
 #include "Offline/Mu2eInterfaces/inc/Detector.hh"
-#include "Offline/KinKalGeom/inc/PassiveMaterialSlab.hh"
+#include "Offline/KinKalGeom/inc/PassiveMaterialVolume.hh"
 #include <memory>
 #include <map>
 #include <vector>
@@ -41,8 +41,8 @@ namespace mu2e {
           sid_(sid), surface_(surface), material_(material), thickness_(thickness) {}
       };
       using PassiveMaterialPlaneCollection = std::vector<PassiveMaterialPlane>;
-      using PassiveMaterialSlab = KKGeom::PassiveMaterialSlab;
-      using PassiveMaterialSlabCollection = std::vector<PassiveMaterialSlab>;
+      using PassiveMaterialVolume = KKGeom::PassiveMaterialVolume;
+      using PassiveMaterialVolumeCollection = std::vector<PassiveMaterialVolume>;
       // default constructor, now using GeometryService to create content
       KinKalGeom(){}
       // accessor to the raw map
@@ -58,7 +58,7 @@ namespace mu2e {
       auto const& calo() const {return calo_; }
       auto const& CRV() const {return crv_; }
       auto const& passiveMaterialPlanes() const { return passiveMaterialPlanes_; }
-      auto const& passiveMaterialSlabs() const { return passiveMaterialSlabs_; }
+      auto const& passiveMaterialVolumes() const { return passiveMaterialVolumes_; }
       // calorimeter front panel layers, kept apart from passiveMaterialPlanes as they are crossed by
       // downstream tracks on their way to the calo disks, not by the CRV extrapolation
       auto const& caloMaterialPlanes() const { return caloMaterialPlanes_; }
@@ -74,7 +74,7 @@ namespace mu2e {
       std::unique_ptr<KKGeom::Calo> calo_;
       std::unique_ptr<KKGeom::CRV> crv_;
       PassiveMaterialPlaneCollection passiveMaterialPlanes_;
-      PassiveMaterialSlabCollection passiveMaterialSlabs_;
+      PassiveMaterialVolumeCollection passiveMaterialVolumes_;
       PassiveMaterialPlaneCollection caloMaterialPlanes_;
       std::vector<KKGeom::CaloFrontPanelPipes> caloFrontPanelPipes_;
       std::vector<KKGeom::CaloInnerSupport> caloInnerSupports_;

@@ -670,22 +670,9 @@ namespace mu2e {
     half[normalAxis == 0 ? 1 : 0] = hw1;
     half[normalAxis == 2 ? 1 : 2] = hw2;
     VEC3 const center = det.toDetector(centerMu2e);
-    std::array<VEC3,3> const axes{VEC3(1.0,0.0,0.0),VEC3(0.0,1.0,0.0),VEC3(0.0,0.0,1.0)};
-    KinKalGeom::PassiveMaterialSlab slab;
-    slab.sid_ = SurfaceId(SurfaceIdEnum::DS_HatchConcrete,static_cast<int>(kkg_->passiveMaterialSlabs_.size()));
     VEC3 const hvec(half[0],half[1],half[2]);
-    slab.low_ = center - hvec;
-    slab.high_ = center + hvec;
-    slab.material_ = material;
-    // faces with outward normals; the Rectangle v direction is normal x u, along the third axis
-    for(int axis = 0; axis < 3; ++axis){
-      int const uaxis = (axis+1)%3, vaxis = (axis+2)%3;
-      for(int side = 0; side < 2; ++side){
-        double const sign = side == 0 ? -1.0 : 1.0;
-        slab.faces_[2*axis+side] = std::make_shared<Rectangle>(sign*axes[axis],axes[uaxis],center + sign*half[axis]*axes[axis],half[uaxis],half[vaxis]);
-      }
-    }
-    kkg_->passiveMaterialSlabs_.push_back(slab);
+    SurfaceId const sid(SurfaceIdEnum::DS_HatchConcrete,static_cast<int>(kkg_->passiveMaterialVolumes_.size()));
+    kkg_->passiveMaterialVolumes_.emplace_back(sid,AxisAlignedBox(center - hvec,center + hvec),material);
   }
 
   namespace {

@@ -8,7 +8,7 @@
 // - Accept: KKExtrap adds the crossing's effect on the end piece, then accept() moves the cursor to the crossing, so no crossing is found twice and all are processed in time order.
 // - Stop: nothing driving is reachable (reachable), MaxDt passes without a crossing, a terminal target is crossed, a watched reflection occurs, or the search fails (error()).
 // - Limit: limit(t,recordonly) caps the search at t (optionally to record targets only); KKExtrap uses it for the fitted trajectory before the end piece, where no material can be added, and unlimit() removes the cap.
-// - Re-crossing guard: a plane, CRV sector, foil or slab face is crossed again only after the trajectory has left the slab of half-width intertol around it (departed).
+// - Re-crossing guard: a plane, CRV sector, foil or volume face is crossed again only after the trajectory has left the slab of half-width intertol around it (departed).
 // - Near misses: a target with nearfrac_ > 0 also accepts an out-of-bounds crossing when at least that fraction of the trajectory position covariance,
 //   projected onto the surface, lies within the surface bounds (KinKal::Intersection::inbfrac_).  KKExtrap adds it like an in-bounds crossing; its
 //   material xing is inactive (extrapolation follows the fit, so it has no effect on it), and it doesn't count against maxcross_ or the target group.
@@ -50,12 +50,12 @@ namespace mu2e {
     class CaloFrontPanelPipes;
     class CaloInnerSupport;
     struct KKCRVSector;
-    struct PassiveMaterialSlab;
+    struct PassiveMaterialVolume;
     struct TrackerSupport;
   }
   // one surface the sweep can cross
   struct SweepTarget {
-    enum Effect { record=0, cylshell, ipashell, stfoil, planeshell, crvsector, calopanel, calosupport, slabface, trksupport }; // what a crossing adds to the track
+    enum Effect { record=0, cylshell, ipashell, stfoil, planeshell, crvsector, calopanel, calosupport, volumeface, trksupport }; // what a crossing adds to the track
     enum SupportPart { casefront=0, casehole, cfring }; // calorimeter crystal case inner support: where the case is entered or the carbon fiber ring is reached
     enum Reach { radial=0, plane, zplane, zrange, inside }; // when a driving target can still be reached
     static constexpr double inf = std::numeric_limits<double>::max();
@@ -77,7 +77,7 @@ namespace mu2e {
     SupportPart part_ = casefront;
     KKGeom::TrackerSupport const* trksupport_ = nullptr; // trksupport: the rings, crossed with ringmat_, and the rest of the support as a shell with mat_
     MatEnv::DetMaterial const* ringmat_ = nullptr;
-    KKGeom::PassiveMaterialSlab const* slab_ = nullptr; // slabface: the passive material slab whose face this is; KKExtrap pairs where the track enters and leaves it
+    KKGeom::PassiveMaterialVolume const* volume_ = nullptr; // volumeface: the passive material volume whose face this is; KKExtrap pairs where the track enters and leaves it
     unsigned maxcross_ = 1; // crossings kept per sweep, 0 for no limit
     int group_ = -1; // targets in a group keep only the first crossing of any of them
     bool drives_ = true; // keep extending while this target is reachable
@@ -209,7 +209,7 @@ namespace mu2e {
     tlast_[itg] = time;
     coslast_[itg] = std::fabs(crossing_.inter_.norm_.Dot(crossing_.inter_.pdir_));
     guarded_[itg] = (tg.effect_ == SweepTarget::planeshell || tg.effect_ == SweepTarget::crvsector || tg.effect_ == SweepTarget::stfoil ||
-        tg.effect_ == SweepTarget::slabface) &&
+        tg.effect_ == SweepTarget::volumeface) &&
       tg.pl_ && (near || tg.surf_->inBounds(crossing_.inter_.pos_,intertol_));
     searched_ = time;
     found_ = false;

@@ -54,18 +54,18 @@ namespace mu2e {
       // where a track entered a calorimeter crystal case inner support: the material still to cross at the carbon fiber ring inner radius
       struct SupportEntry { double path_ = 0.0; KKGeom::CaloInnerSupport::Crossing xing_ = KKGeom::CaloInnerSupport::cfRing; double time_ = 0.0; };
       using SupportEntries = std::map<KKGeom::CaloInnerSupport const*,SupportEntry>;
-      // whether the track is inside a passive material slab, when it entered, and when it last left
-      struct SlabState { bool inside_ = false; double entry_ = 0.0; double exit_ = std::numeric_limits<double>::quiet_NaN();
+      // whether the track is inside a passive material volume, when it entered, and when it last left
+      struct VolumeState { bool inside_ = false; double entry_ = 0.0; double exit_ = std::numeric_limits<double>::quiet_NaN();
         double stop_ = std::numeric_limits<double>::quiet_NaN(); SweepTarget const* tg_ = nullptr; }; // stop_: where a particle entering forwards stops if it doesn't leave first
-      using SlabStates = std::map<KKGeom::PassiveMaterialSlab const*,SlabState>;
+      using VolumeStates = std::map<KKGeom::PassiveMaterialVolume const*,VolumeState>;
       template <class KTRAJ> void sweep(KKTrack<KTRAJ>& ktrk, SweepTargetCollection const& tgts, TimeDir tdir, double t0, bool updir) const;
       template <class KTRAJ> void addFailure(KKTrack<KTRAJ>& ktrk, TimeDir tdir, std::string const& reason) const;
       template <class KTRAJ> bool rangeOut(KKTrack<KTRAJ>& ktrk, SweepTarget const& tg, KinKal::Intersection const& inter) const;
       template <class KTRAJ> bool addCrossing(KKTrack<KTRAJ>& ktrk, SweepTarget const& tg, KinKal::Intersection const& inter, TimeDir tdir) const;
       template <class KTRAJ> bool supportCrossing(KKTrack<KTRAJ>& ktrk, ExtrapolateSweep& xs, size_t itg, KinKal::Intersection const& inter,
           TimeDir tdir, SupportEntries& entries) const;
-      template <class KTRAJ> bool slabCrossing(KKTrack<KTRAJ>& ktrk, SweepTarget const& tg, KinKal::Intersection const& inter, TimeDir tdir, SlabStates& slabs) const;
-      template <class KTRAJ> bool slabStop(KKTrack<KTRAJ>& ktrk, SlabStates& slabs, double time) const;
+      template <class KTRAJ> bool volumeCrossing(KKTrack<KTRAJ>& ktrk, SweepTarget const& tg, KinKal::Intersection const& inter, TimeDir tdir, VolumeStates& volumes) const;
+      template <class KTRAJ> bool volumeStop(KKTrack<KTRAJ>& ktrk, VolumeStates& volumes, double time) const;
       // a time interval the trajectory spends inside tracker support ring ring_
       struct RingInterval { double begin_ = 0.0, end_ = 0.0; int ring_ = -1; };
       template <class KTRAJ> std::vector<RingInterval> ringIntervals(KTRAJ const& traj, KKGeom::TrackerSupport const& sup, double time) const;
@@ -329,17 +329,17 @@ namespace mu2e {
         plane(tg,*pmp.surface_);
         tgts.push_back(tg);
       }
-      // the faces of each slab find where the track enters and leaves it (see slabCrossing)
-      auto const& slabs = kkg_h->passiveMaterialSlabs();
-      for(size_t islab = 0; islab < slabs.size(); ++islab){
-        for(auto const& face : slabs[islab].faces_){
+      // the faces of each volume find where the track enters and leaves it (see volumeCrossing)
+      auto const& volumes = kkg_h->passiveMaterialVolumes();
+      for(size_t ivol = 0; ivol < volumes.size(); ++ivol){
+        for(auto const& face : volumes[ivol].faces_){
           SweepTarget tg;
-          tg.effect_ = SweepTarget::slabface;
-          tg.sid_ = slabs[islab].sid_;
+          tg.effect_ = SweepTarget::volumeface;
+          tg.sid_ = volumes[ivol].sid_;
           tg.surf_ = face.get();
           tg.rect_ = face;
-          tg.mat_ = &*kkmat_h->material(slabs[islab].material_);
-          tg.slab_ = &slabs[islab];
+          tg.mat_ = &*kkmat_h->material(volumes[ivol].material_);
+          tg.volume_ = &volumes[ivol];
           tg.maxcross_ = 0;
           plane(tg,*face);
           tgts.push_back(tg);
@@ -461,7 +461,7 @@ namespace mu2e {
       if(skip) xs.setActive(itg,false);
     }
     SupportEntries entries;
-    SlabStates slabs;
+    VolumeStates volumes;
     // record-only surfaces the fitted trajectory already crosses between t0 and the sweep start
     xs.start(t0);
     xs.limit(tstart,true);
@@ -495,21 +495,21 @@ namespace mu2e {
         break;
       }
       if(xs.hasCrossing()){
-        if(slabStop(ktrk,slabs,xs.crossing().inter_.time_)) break;
+        if(volumeStop(ktrk,volumes,xs.crossing().inter_.time_)) break;
         size_t itg = xs.crossing().itarget_;
         auto const& tg = xs.targets()[itg];
         bool added = tg.effect_ == SweepTarget::calosupport ? supportCrossing(ktrk,xs,itg,xs.crossing().inter_,tdir,entries)
-          : tg.effect_ == SweepTarget::slabface ? slabCrossing(ktrk,tg,xs.crossing().inter_,tdir,slabs)
+          : tg.effect_ == SweepTarget::volumeface ? volumeCrossing(ktrk,tg,xs.crossing().inter_,tdir,volumes)
           : addCrossing(ktrk,tg,xs.crossing().inter_,tdir);
         if(!added) break;
         xs.accept();
         ++ncross;
         if(tg.terminal_ || !ktrk.fitStatus().usable()) break;
       } else if(xs.reflected()) {
-        if(slabStop(ktrk,slabs,tdir == TimeDir::forwards ? ftraj.range().end() : ftraj.range().begin())) break;
+        if(volumeStop(ktrk,volumes,tdir == TimeDir::forwards ? ftraj.range().end() : ftraj.range().begin())) break;
         if(!reflect(xs,ftraj,tdir)) break;
       } else {
-        slabStop(ktrk,slabs,tdir == TimeDir::forwards ? ftraj.range().end() : ftraj.range().begin());
+        volumeStop(ktrk,volumes,tdir == TimeDir::forwards ? ftraj.range().end() : ftraj.range().begin());
         break; // nothing left to reach, or MaxDt since the last crossing
       }
     }
@@ -623,8 +623,8 @@ namespace mu2e {
       case SweepTarget::record:
         return true;
       case SweepTarget::calosupport:
-      case SweepTarget::slabface:
-        break; // supportCrossing and slabCrossing place their material
+      case SweepTarget::volumeface:
+        break; // supportCrossing and volumeCrossing place their material
     }
     throw cet::exception("RECO") << "mu2e::KKExtrap: unexpected sweep effect for " << tg.sid_;
   }
@@ -645,17 +645,17 @@ namespace mu2e {
     return true;
   }
 
-  // A track crossing a face of a passive material slab enters or leaves it. Where it leaves, the material along its path from where it entered
+  // A track crossing a face of a passive material volume enters or leaves it. Where it leaves, the material along its path from where it entered
   // is added as one volume crossing, with the path length measured along the trajectory. A track leaving without a recorded entry (it entered
-  // at an edge, within the intersection tolerance) is given the straight path back through the slab. A particle stopping inside ends the
+  // at an edge, within the intersection tolerance) is given the straight path back through the volume. A particle stopping inside ends the
   // forwards direction where it stops.
-  template <class KTRAJ> bool KKExtrap::slabCrossing(KKTrack<KTRAJ>& ktrk, SweepTarget const& tg, KinKal::Intersection const& inter,
-      TimeDir tdir, SlabStates& slabs) const {
-    auto const& slab = *tg.slab_;
+  template <class KTRAJ> bool KKExtrap::volumeCrossing(KKTrack<KTRAJ>& ktrk, SweepTarget const& tg, KinKal::Intersection const& inter,
+      TimeDir tdir, VolumeStates& volumes) const {
+    auto const& volume = *tg.volume_;
     if(debug_ > 0) std::cout << "KKExtrap: " << (tdir == TimeDir::forwards ? "forwards " : "backwards ") << tg.sid_ << " face " << inter << std::endl;
     double const sgn = KinKal::timeDirSign(tdir);
     VEC3 const dir = sgn*inter.pdir_; // direction of motion in the sweep
-    auto& state = slabs[tg.slab_];
+    auto& state = volumes[tg.volume_];
     double const speed = ktrk.fitTraj().nearestPiece(inter.time_).speed(inter.time_);
     if(dir.Dot(inter.norm_) < 0.0){
       // entering through this face (the face normals point out); a second face at a corner doesn't move the entry
@@ -665,11 +665,11 @@ namespace mu2e {
         state.tg_ = &tg;
         state.stop_ = std::numeric_limits<double>::quiet_NaN();
         if(tdir == TimeDir::forwards){
-          // a path through the slab is at most its diagonal, unless the trajectory curls inside it
+          // a path through the volume is at most its diagonal, unless the trajectory curls inside it
           auto const& reftrajptr = ktrk.fitTraj().backPtr();
-          double const diag = (slab.high_-slab.low_).R();
+          double const diag = (volume.box_.high()-volume.box_.low()).R();
           // above the Bethe-Bloch minimum the loss rate falls as the particle slows, so one still above it after losing the entry rate along
-          // the diagonal can't stop in the slab
+          // the diagonal can't stop in the volume
           static constexpr double minIonBetaGamma = 4.0; // above the minimum ionization at beta gamma ~3.5
           double const mass = reftrajptr->mass(), mom = reftrajptr->momentum();
           double const dedx = -(tg.mat_->ionizationEnergyLossBetheMean(mom,1.0,mass) + tg.mat_->radiationEnergyLoss(mom,1.0,mass));
@@ -688,7 +688,7 @@ namespace mu2e {
       path = std::fabs(inter.time_-state.entry_)*speed;
       state.inside_ = false;
     } else {
-      double chord = slab.chord(inter.pos_,-dir);
+      double chord = volume.chord(inter.pos_,-dir);
       if(!std::isfinite(state.exit_) || std::fabs(inter.time_-state.exit_)*speed >= chord) path = chord;
     }
     state.exit_ = inter.time_;
@@ -766,9 +766,9 @@ namespace mu2e {
     return segs;
   }
 
-  // A particle that entered a slab forwards and stops before the next crossing (or before the sweep ends at time) ranges out where it stops.
-  template <class KTRAJ> bool KKExtrap::slabStop(KKTrack<KTRAJ>& ktrk, SlabStates& slabs, double time) const {
-    for(auto& [slab,state] : slabs){
+  // A particle that entered a volume forwards and stops before the next crossing (or before the sweep ends at time) ranges out where it stops.
+  template <class KTRAJ> bool KKExtrap::volumeStop(KKTrack<KTRAJ>& ktrk, VolumeStates& volumes, double time) const {
+    for(auto& [volume,state] : volumes){
       if(!state.inside_ || !std::isfinite(state.stop_) || state.stop_ >= time) continue;
       auto const& ftraj = ktrk.fitTraj();
       KinKal::Intersection stop;
