@@ -22,8 +22,10 @@ namespace mu2e {
         KinKal::Residual const& rdresid,
         KinKal::Residual const& rlresid,
         KinKal::VEC3 const& dDdX,
+        WireHitState const& uwhs,
         KinKal::ClosestApproachData const& rptca) :
-      _dDdX(dDdX)
+      _dDdX(dDdX),
+      _ambig(uwhs.state_), _algo(uwhs.algo_), _frozen(uwhs.frozen_)
     {
       auto dDdP = rdresid.dRdP();
       auto dLdP = rlresid.dRdP();
@@ -62,6 +64,9 @@ namespace mu2e {
     std::array<float,6> _dLdP = {0,0,0,0,0,0}; // longitudinal residual deriv wrt track parameters
     std::array<float,6> _dDdPlaneAlign = {0,0,0,0,0,0}; // distance residual deriv wrt plane alignment parameters
     std::array<float,6> _dDdPanelAlign = {0,0,0,0,0,0}; // distance residual deriv wrt panel alignment parameters
+    int           _ambig =0;   // hit state, including LR ambiguity
+    int           _algo =0;     // hit updater algorithm
+    bool          _frozen =0; // hit state was frozen
   };
 }
 #endif

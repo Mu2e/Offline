@@ -11,6 +11,9 @@ using namespace mu2e;
 EpicsTool::EpicsTool() {
   DbIdList idList;  // read file of db connection details
   _reader.setDbId(idList.getDbId("dcs_archive"));
+  // EPICS samples are added continuously, so the web cache
+  // would return stale results - go directly to the db
+  _reader.setUseCache(false);
   _reader.setVerbose(0);
 }
 

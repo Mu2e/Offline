@@ -134,6 +134,7 @@ namespace mu2e {
     fhicl::Table<KKFitConfig> kkfitSettings { Name("KKFitSettings") };
     fhicl::Table<KKConfig> fitSettings { Name("FitSettings") };
     fhicl::Table<KKConfig> extSettings { Name("ExtensionSettings") };
+    fhicl::OptionalTable<KKConfig> metaUnbiasSettings { Name("MetaUnbiasSettings"), Comment("Optional schedule used to compute metaunbiased StrawHit residuals (refitting with each hit excluded, re-running the meta-iterations)") };
     fhicl::OptionalTable<KKExtrapConfig> extrapSettings { Name("ExtrapolationSettings") };
     // helix module specific config
   };
@@ -169,6 +170,7 @@ namespace mu2e {
       std::unique_ptr<KinKal::BFieldMap> kkbf_;
       Config config_; // initial fit configuration object
       Config exconfig_; // extension configuration object
+      Config muconfig_; // optional configuration for metaunbiasing hits
       std::unique_ptr<KKExtrap> extrap_; // extrapolation helper
       bool fixedfield_; //
       double seedMom_;
@@ -233,6 +235,11 @@ namespace mu2e {
       if(settings().modSettings().fixedBField(bz)){
         fixedfield_ = true;
         kkbf_ = std::move(std::make_unique<KKConstantBField>(VEC3(0.0,0.0,bz)));
+      }
+      if(settings().metaUnbiasSettings()){
+        muconfig_ = Mu2eKinKal::makeConfig(*settings().metaUnbiasSettings());
+        if(muconfig_.schedule().size() <= 1)
+          throw cet::exception("RECO")<<"mu2e::CentralHelixFit: MetaUnbiasSettings requires a non-empty schedule with at least two iterations" << endl;
       }
       // setup extrapolation
       if(settings().extrapSettings())extrap_ = make_unique<KKExtrap>(*settings().extrapSettings());
@@ -369,6 +376,7 @@ namespace mu2e {
             kkfit_.extendTrack(exconfig_,*kkbf_, *tracker,*strawresponse, chcol, *calo_h, cc_H, *ktrk );
             goodfit = goodFit(*ktrk);
           }
+          if(goodfit && muconfig_.schedule().size() > 0)kkfit_.metaUnbiasStrawHits(muconfig_,*ktrk);
           // extrapolate as required
           if(goodfit && extrap_){
             auto fitrange = ktrk->fitTraj().range(); // extrapolated pieces lie outside it
