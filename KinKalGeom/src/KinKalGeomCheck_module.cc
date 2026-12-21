@@ -48,7 +48,7 @@ namespace mu2e {
       // A solid element: an oriented box or a tube about wdir
       struct Element {
         enum Shape { box, tube };
-        enum Kind { dsCylinder, passivePlane, passiveSlab, crvSector };
+        enum Kind { dsCylinder, passivePlane, passiveVolume, crvSector };
         std::string name;
         std::string material;   // KinKal material name; the CRV material for sectors
         Kind kind;
@@ -197,17 +197,17 @@ namespace mu2e {
           }
           elems.push_back(el);
         }
-        for(auto const& slab : kkg.passiveMaterialSlabs()){
+        for(auto const& vol : kkg.passiveMaterialVolumes()){
           Element el;
-          el.name = slab.sid_.name() + "_" + std::to_string(slab.sid_.index());
-          el.material = slab.material_;
-          el.kind = Element::passiveSlab;
+          el.name = vol.sid_.name() + "_" + std::to_string(vol.sid_.index());
+          el.material = vol.material_;
+          el.kind = Element::passiveVolume;
           el.shape = Element::box;
-          el.center = 0.5*(slab.low_ + slab.high_);
+          el.center = vol.box_.center();
           el.udir = VEC3(1.0,0.0,0.0);
           el.vdir = VEC3(0.0,1.0,0.0);
           el.wdir = VEC3(0.0,0.0,1.0);
-          VEC3 const half = 0.5*(slab.high_ - slab.low_);
+          VEC3 const half = vol.box_.halfLengths();
           el.uhalf = half.X();
           el.vhalf = half.Y();
           el.whalf = half.Z();

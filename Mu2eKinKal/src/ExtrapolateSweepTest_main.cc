@@ -739,9 +739,9 @@ namespace {
     require(limited == 1 && unlimited == 2,"notBefore crossings " + std::to_string(limited) + " and " + std::to_string(unlimited));
   }
 
-  // The faces of a box (outward normals, as KinKalGeom slabs) are crossed in sweep order, entering then leaving, with the path between the
+  // The faces of a box (outward normals, as KinKalGeom passive material volumes) are crossed in sweep order, entering then leaving, with the path between the
   // two equal to the straight chord; at an edge both faces are found at the same time.
-  void slabFaces(TimeDir dir) {
+  void volumeFaces(TimeDir dir) {
     double const half = 100.0;
     std::vector<std::shared_ptr<KinKal::Rectangle>> faces;
     VEC3 const axes[3] = {VEC3(1.0,0.0,0.0),VEC3(0.0,1.0,0.0),VEC3(0.0,0.0,1.0)};
@@ -751,7 +751,7 @@ namespace {
     SweepTargetCollection targets;
     for(auto const& face : faces){
       SweepTarget target;
-      target.effect_ = SweepTarget::slabface;
+      target.effect_ = SweepTarget::volumeface;
       target.sid_ = mu2e::SurfaceId(mu2e::SurfaceIdEnum::DS_HatchConcrete,0);
       target.surf_ = face.get();
       target.pl_ = face.get();
@@ -919,7 +919,7 @@ int main() {
       reachBound(dir);
       shellIncidence(dir);
       notBefore(dir);
-      slabFaces(dir);
+      volumeFaces(dir);
       invalidBoundaryInterior(dir,true);
       invalidBoundaryInterior(dir,false);
       closeCoplanar(dir);
@@ -936,7 +936,7 @@ int main() {
             shallowRecross<KinKal::LoopHelix>(dir,split,windows,reverse,*targetMaterial);
             shallowRecross<KinKal::CentralHelix>(dir,split,windows,reverse,*targetMaterial);
           }
-          for(auto pool : {SweepTarget::planeshell,SweepTarget::crvsector,SweepTarget::stfoil,SweepTarget::slabface}){
+          for(auto pool : {SweepTarget::planeshell,SweepTarget::crvsector,SweepTarget::stfoil,SweepTarget::volumeface}){
             tangentRecross(dir,split,windows,pool,*targetMaterial,*differentMaterial,0);
             tangentRecross(dir,split,windows,pool,*targetMaterial,*differentMaterial,7);
           }
