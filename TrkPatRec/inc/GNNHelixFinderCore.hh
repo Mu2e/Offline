@@ -21,6 +21,8 @@
 #include <string>
 #include <vector>
 
+#include "cetlib_except/exception.h"
+
 // Run-time AVX2 dispatch of the hot loops where the compiler supports it (GCC on x86-64). The clones use the same
 // IEEE arithmetic (no FMA contraction is enabled), so results do not depend on the CPU the job lands on.
 #if defined(__GNUC__) && !defined(__clang__) && defined(__x86_64__) && defined(__linux__)
@@ -446,9 +448,12 @@ namespace gnnhelix {
   }
 
   // ------------------------------------------------------------------ weights file
-  inline Network loadNetwork(const std::string& fname) {
+  inline Network loadNetworkImpl(const std::string& fname) {
+    auto fail = [&](const std::string& m) {
+      throw cet::exception("RECO") << m << " (weights file " << fname << ")";
+    };
     std::ifstream in(fname);
-    if (!in) throw std::runtime_error("GNNHelixFinder: cannot open weights file " + fname);
+    if (!in) fail("GNNHelixFinder: cannot open weights file " + fname);
     std::string line;
     std::map<std::string, std::vector<float>> T;
     std::map<std::string, std::vector<int>> Tshape;
@@ -459,27 +464,31 @@ namespace gnnhelix {
       if (line.empty() || line[0] == '#') continue;
       std::istringstream ls(line);
       std::string key; ls >> key;
-      if (first) { if (key != "HELIXML_IN")  /* format identifier of the weights file, unrelated to the module name */ throw std::runtime_error("GNNHelixFinder: bad weights file header"); first = false; continue; }
+      if (first) { if (key != "HELIXML_IN")  /* format identifier of the weights file, unrelated to the module name */ fail("GNNHelixFinder: bad weights file header"); first = false; continue; }
       if (key == "model" || key == "graph" || key == "tracking") {
         std::string k, v; while (ls >> k >> v) kv[key][k] = v;
       } else if (key == "node_features") { std::string s; while (ls >> s) nf.push_back(s);
       } else if (key == "edge_features") { std::string s; while (ls >> s) ef.push_back(s);
       } else if (key == "tensor") {
-        std::string name; int nd; ls >> name >> nd;
+        std::string name; int nd = 0;
+        if (!(ls >> name >> nd) || nd < 1 || nd > 2) fail("GNNHelixFinder: bad tensor header line: " + line);
         std::vector<int> sh(nd); size_t tot = 1;
-        for (int d = 0; d < nd; ++d) { ls >> sh[d]; tot *= sh[d]; }
+        for (int d = 0; d < nd; ++d) {
+          if (!(ls >> sh[d]) || sh[d] < 1) fail("GNNHelixFinder: bad tensor shape: " + line);
+          tot *= sh[d];
+        }
         std::vector<float> v; v.reserve(tot);
         while (v.size() < tot && std::getline(in, line)) { std::istringstream vs(line); float f; while (vs >> f) v.push_back(f); }
-        if (v.size() != tot) throw std::runtime_error("GNNHelixFinder: truncated tensor " + name);
+        if (v.size() != tot) fail("GNNHelixFinder: truncated tensor " + name);
         T[name] = std::move(v); Tshape[name] = sh;
       }
     }
     static const std::vector<std::string> NF = {"x", "y", "z", "r", "cosphi", "sinphi", "dt", "edep", "nsh", "ures", "vres", "ux", "uy", "bkg"};
     static const std::vector<std::string> EF = {"dz", "dphi", "dr", "dt", "dphi_dz", "kappa", "dphic_dz"};
-    if (nf != NF || ef != EF) throw std::runtime_error("GNNHelixFinder: weights file feature list differs from the C++ implementation");
+    if (nf != NF || ef != EF) fail("GNNHelixFinder: weights file feature list differs from the C++ implementation");
     auto& M = kv["model"];
     if (M["kind"] != "in" || std::stoi(M["n_node"]) != NNODEF || std::stoi(M["n_edge"]) != NEDGEF)
-      throw std::runtime_error("GNNHelixFinder: unsupported model in weights file");
+      fail("GNNHelixFinder: unsupported model in weights file");
     Network net;
     net.hidden = std::stoi(M["hidden"]); net.n_iter = std::stoi(M["n_iter"]);
     const int nl = std::stoi(M["layers"]); const bool useLN = std::stoi(M["layernorm"]) != 0;
@@ -489,7 +498,9 @@ namespace gnnhelix {
         Layer L; const bool last = l == nl - 1;
         const std::string b = pre + "." + std::to_string(idx++) + ".";
         L.W = T.at(b + "weight"); L.b = T.at(b + "bias");
-        L.out = Tshape.at(b + "weight")[0]; L.in = Tshape.at(b + "weight")[1];
+        const auto& ws = Tshape.at(b + "weight");
+        if (ws.size() != 2) fail("GNNHelixFinder: weights file tensor " + b + "weight is not 2-dimensional");
+        L.out = ws[0]; L.in = ws[1];
         L.WT.resize(L.W.size());
         for (int o = 0; o < L.out; ++o) for (int k = 0; k < L.in; ++k) L.WT[(size_t)k * L.out + o] = L.W[(size_t)o * L.in + k];
         if (!last || outAct) {
@@ -508,7 +519,28 @@ namespace gnnhelix {
     }
     net.edge_head = build("edge_head", false, false);
     net.node_head = build("node_head", false, false);
-    if (nl != 2) throw std::runtime_error("GNNHelixFinder: only 2-layer MLPs are implemented");
+    if (nl != 2) fail("GNNHelixFinder: only 2-layer MLPs are implemented");
+    // every layer must match the widths the kernels assume
+    auto expect = [&](const Mlp& m, int in0, int outLast, const std::string& pre) {
+      int nin = in0;
+      for (size_t l = 0; l < m.size(); ++l) {
+        const Layer& L = m[l];
+        const int nout = (l + 1 == m.size()) ? outLast : net.hidden;
+        const bool ok = L.in == nin && L.out == nout && (int)L.b.size() == nout && (int)L.W.size() == nin * nout &&
+                        (!L.ln || ((int)L.g.size() == nout && (int)L.be.size() == nout));
+        if (!ok)
+          fail("GNNHelixFinder: weights file layer " + pre + "[" + std::to_string(l) + "] is " + std::to_string(L.out) + "x" +
+               std::to_string(L.in) + ", expected " + std::to_string(nout) + "x" + std::to_string(nin));
+        nin = nout;
+      }
+    };
+    const int Hd = net.hidden;
+    expect(net.node_enc, NNODEF, Hd, "node_enc"); expect(net.edge_enc, NEDGEF, Hd, "edge_enc");
+    for (int k = 0; k < net.n_iter; ++k) {
+      expect(net.edge_up[k], 3 * Hd, Hd, "edge_up." + std::to_string(k));
+      expect(net.node_up[k], 3 * Hd, Hd, "node_up." + std::to_string(k));
+    }
+    expect(net.edge_head, 3 * Hd, 1, "edge_head"); expect(net.node_head, Hd, 1, "node_head");
     auto& G = kv["graph"];
     auto gd = [&](const char* k) { return std::stod(G.at(k)); };
     GraphConfig& c = net.gc;
@@ -525,6 +557,15 @@ namespace gnnhelix {
     t.fit.zphi_sigma_cut = kd("zphi_sigma_cut"); t.fit.min_sigma = kd("min_sigma"); t.fit.outlier_pull = kd("outlier_pull");
     t.fit.max_slope = kd("max_slope");
     return net;
+  }
+
+  // Loads and validates the weights file; throws cet::exception (naming the file) on any inconsistency.
+  inline Network loadNetwork(const std::string& fname) {
+    try {
+      return loadNetworkImpl(fname);
+    } catch (const std::logic_error& e) {  // missing key (map::at) or unparsable number (stoi/stod)
+      throw cet::exception("RECO") << "GNNHelixFinder: malformed weights file " << fname << ": " << e.what();
+    }
   }
 
   // ------------------------------------------------------------------ fits
