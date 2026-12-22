@@ -101,6 +101,7 @@ namespace mu2e {
       fhicl::Atom<double> targetRefitChi2 {Name("targetRefitChi2"), Comment("keep the refit only if both chi2/ndf are below this"), 3.};
       fhicl::Atom<int> targetRefitMaxLoss {Name("targetRefitMaxLoss"), Comment("accept the target refit only if it uses at least (seed-fit hits - this) combo hits"), 0};
       fhicl::Atom<int> maxHitsPerTC {Name("maxHitsPerTC"), Comment("skip time clusters with more combo hits than this; <= 0: no limit"), 0};
+      fhicl::Atom<double> maxAbsLambda {Name("maxAbsLambda"), Comment("drop helices with |lambda| (mm, helix fit dz/dphi, as in HelixFilter) above this")};
       fhicl::Atom<double> maxEDepAvg {Name("maxEDepAvg"), Comment("drop helices with an average edep (MeV) above this"), 1.e9};
       fhicl::Atom<double> tzSlopeSigThresh {Name("tzSlopeSigThresh"), Comment("propagation direction ambiguous if the t-z slope significance is below this"), 5.0};
       fhicl::Sequence<std::string> validHelixDirections {Name("validHelixDirections"), Comment("only save helices with these propagation directions"),
@@ -121,14 +122,14 @@ namespace mu2e {
     std::vector<gnnhelix::HitIn> _hin;
     std::vector<gnnhelix::Candidate> _cands;
     int _maxHits;
-    double _maxEDepAvg, _tzSig;
+    double _maxAbsLambda, _maxEDepAvg, _tzSig;
     std::vector<TrkFitDirection::FitDirection> _validDirs;
-    long _nEvt = 0, _nTC = 0, _nTCProc = 0, _nHelix = 0, _nNoFit = 0;
+    long _nEvt = 0, _nTC = 0, _nTCProc = 0, _nHelix = 0, _nNoFit = 0, _nLambda = 0;
   };
 
   GNNHelixFinder::GNNHelixFinder(const Parameters& conf) :
     art::EDProducer{conf}, _chTag(conf().chTag()), _tcTag(conf().tcTag()), _maxHits(conf().maxHitsPerTC()),
-    _maxEDepAvg(conf().maxEDepAvg()), _tzSig(conf().tzSlopeSigThresh()) {
+    _maxAbsLambda(conf().maxAbsLambda()), _maxEDepAvg(conf().maxEDepAvg()), _tzSig(conf().tzSlopeSigThresh()) {
     ConfigFileLookupPolicy resolve;
     const std::string fn = resolve(conf().weightsFile());
     _net = gnnhelix::loadNetwork(fn);
@@ -238,6 +239,7 @@ namespace mu2e {
         hseed._status.merge(TrkFitFlag::circleOK);
         hseed._status.merge(TrkFitFlag::phizOK);
         hseed._status.merge(TrkFitFlag::helixOK);
+        if (std::fabs(f.lam) > _maxAbsLambda) { ++_nLambda; continue; }
         hseed._eDepAvg = hseed._hhits.eDepAvg();
         if (hseed._eDepAvg > _maxEDepAvg) continue;
         // propagation direction from the t-z slope of the non-outlier hits (HelixTool::dirOfProp)
@@ -256,7 +258,7 @@ namespace mu2e {
 
   void GNNHelixFinder::endJob() {
     mf::LogInfo("GNNHelixFinder") << "events " << _nEvt << ", time clusters " << _nTC << " (processed " << _nTCProc << "), helices " << _nHelix
-                                 << " (candidates without a fit: " << _nNoFit << ")";
+                                 << " (candidates without a fit: " << _nNoFit << ", rejected by maxAbsLambda: " << _nLambda << ")";
   }
 
 }  // namespace mu2e

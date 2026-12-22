@@ -47,6 +47,10 @@ TrkPatRecGNN : {
       targetRefitChi2    : 10.
       targetRefitMaxLoss : 100
       # second pass: grow candidates and leftover fragments by seed fit + hit attachment
+      # |lambda| (mm) cut after the helix fit, same lambda as HelixFilter. 2000 is the loosest maxAbsLambda in the apr
+      # HelixFilters, so no APR HelixFilter decision changes; it removes nearly axial unphysical helices
+      # (|lambda| up to 1e7 mm) before the KalSeed fit.
+      maxAbsLambda       : 2000.
       growPass : {
         enable           : true
         attachPullCircle : 4.0
