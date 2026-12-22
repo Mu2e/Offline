@@ -51,6 +51,10 @@ TrkPatRecGNN : {
       # HelixFilters, so no APR HelixFilter decision changes; it removes nearly axial unphysical helices
       # (|lambda| up to 1e7 mm) before the KalSeed fit.
       maxAbsLambda       : 2000.
+      # maxEDepAvg is intentionally left at its default (1e9, no cut). Unlike APR (2.5 keV) the GNN finder applies no
+      # average straw-hit edep cut: it gains only ~0.2 pt of signal efficiency, the cut is sensitive to the edep scale
+      # (APR loses ~10% for a x1.25 edep scale, ML only 1-2%), and 0.04-0.14% of helices have an average edep above
+      # 4 keV (the ADC ceiling region).
       growPass : {
         enable           : true
         attachPullCircle : 4.0
