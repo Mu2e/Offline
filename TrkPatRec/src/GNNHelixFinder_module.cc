@@ -133,7 +133,7 @@ namespace mu2e {
     const std::string fn = resolve(conf().weightsFile());
     _net = gnnhelix::loadNetwork(fn);
     _tc = _net.tc;
-    double v; int iv;
+    double v = 0.; int iv = 0;
     if (conf().edgeThreshold(v)) _tc.thr = v;
     if (conf().mergeChi2(v)) _tc.merge_chi2 = v;
     if (conf().mergeMinUsedFrac(v)) _tc.merge_min_used_frac = v;
@@ -167,10 +167,8 @@ namespace mu2e {
     auto hsColl = std::make_unique<HelixSeedCollection>();
     auto chH = event.getValidHandle<ComboHitCollection>(_chTag);
     const ComboHitCollection& chcol = *chH;
-    art::Handle<TimeClusterCollection> tcH;
-    event.getByLabel(_tcTag, tcH);
+    auto tcH = event.getValidHandle<TimeClusterCollection>(_tcTag);
     ++_nEvt;
-    if (!tcH.isValid()) { event.put(std::move(hsColl)); return; }
     const TimeClusterCollection& tcs = *tcH;
     constexpr double twopi = 2. * M_PI;
     for (size_t itc = 0; itc < tcs.size(); ++itc) {
@@ -178,7 +176,16 @@ namespace mu2e {
       ++_nTC;
       std::vector<int> idx;
       idx.reserve(tc.hits().size());
-      for (auto i : tc.hits()) if (i < chcol.size()) idx.push_back((int)i);
+      bool badIndex = false;
+      for (auto i : tc.hits()) {
+        if (i < chcol.size()) idx.push_back((int)i);
+        else { badIndex = true; break; }
+      }
+      if (badIndex) {  // the time clusters do not index this combo hit collection: skip rather than use the wrong hits
+        mf::LogError("GNNHelixFinder") << "time cluster " << itc << " of " << _tcTag << " has a hit index beyond the size ("
+                                       << chcol.size() << ") of the combo hit collection " << _chTag << ": cluster skipped";
+        continue;
+      }
       std::sort(idx.begin(), idx.end());  // ascending combo hit index, duplicates removed
       idx.erase(std::unique(idx.begin(), idx.end()), idx.end());
       const int n = (int)idx.size();

@@ -4,6 +4,9 @@
 // dropping clusters with fewer than minHits hits and clusters whose hit set equals one already
 // kept (earlier collections have priority). The output keeps the combo hit indices of the common
 // collection, unlike SharedRawTC, which is expanded to single straws.
+// All input collections MUST index one and the same combo hit collection: a TimeCluster stores only
+// indices, so this module cannot check it. The downstream reader (e.g. GNNHelixFinder) is configured with
+// that combo hit collection and reports hit indices beyond its size.
 ///////////////////////////////////////////////////////////////////////////////
 #include "art/Framework/Core/EDProducer.h"
 #include "art/Framework/Principal/Event.h"
