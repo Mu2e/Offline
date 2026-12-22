@@ -4,10 +4,10 @@ HELIXML_IN 1
 # Model: "in_h32_i4_dp6sw_mix" - Interaction Network, hidden 32, 4 message-passing iterations, 2-layer MLPs with LayerNorm (41,122 parameters).
 # Training code: Mu2e/MLTrain, directory GNNHelixFinder/ (branch/PR MLTrain#15; commit: see PR). Recipe: GNNHelixFinder/configs/deployed_h32i4.yaml
 # Training samples (MLTrain README): ntuples (GNNHelixDump) of flat-momentum e-, flat e+ and cosmic samples with pileup:
-#   dig.mu2e.{FlateMinus,FlatePlus,CosmicSignal}Mix1BB.MDC2025be_best_v1_5.art (nominal tracker) and the same with MDC2025be_best_v2_0 (reduced tracker);
+#   dig.mu2e.{FlateMinus,FlatePlus,CosmicSignal}Mix1BB.MDC2025be_best_v1_5.art (nominal tracker) and the same with MDC2025be_best_v2_0 (Run 1A);
 #   graph sets of the two conditions are combined. Split by ntuple file (flat: 0035-0039 test, 0030-0034 validation; cosmics: 0018-0019 test, 0015-0017 validation).
-# Tracker configuration of the training samples: nominal (best_v1_5) and reduced (best_v2_0) tracker as named above; gas gain / noise settings: unknown - to be filled in.
-# Training: 30 epochs, batch 256, lr 0.002, seed 1 (config above). Date of training/export: unknown - to be filled in.
+# Tracker configuration of the training samples: nominal tracker (gas gain 70000, thresholdAnalogNoise 1.25; dig MDC2025be_best_v1_5) and Run 1A (gas gain 55300, thresholdAnalogNoise 3.5; dig MDC2025be_best_v2_0). Ntuples were dumped with the MDC2025bg SimJob release (digis are MDC2025be).
+# Training: 30 epochs, batch 256, lr 0.002, seed 1 (config above). Date of training/export: 2026-12-05.
 # Export: python scripts/export_weights.py model/model.pt --out GNNHelixFinder_h32i4.weights.txt --config configs/deployed_h32i4.yaml  (run in MLTrain/GNNHelixFinder)
 # Validity: the node features include the straw energy deposit and hit resolutions, which depend on the tracker configuration; validate before use with other conditions.
 model kind in n_node 14 n_edge 7 hidden 32 n_iter 4 layers 2 layernorm 1
