@@ -284,8 +284,6 @@ namespace gnnhelix {
     }
   }
 
-  // ---- fast path for compile-time hidden width H. Same arithmetic and accumulation order per output element as forwardRef,
-  // organised for speed (whole-graph layers, two rows per weight pass, vector register accumulators).
   namespace fwd_plain {
   // ---- fast path for compile-time hidden width H. Same arithmetic and accumulation order per output element as forwardRef
   // (so bit-identical with it), but organised for speed: whole-graph (batched) layers, two rows per weight
@@ -573,13 +571,11 @@ namespace gnnhelix {
     bool ok = false;
     double R = 0, xc = 0, yc = 0, lam = 0, fz0 = 0, d0 = 0, chi2xy = 0, chi2zphi = 0;
     int nused = 0, nhits = 0;
-    bool target_refit = false;
     std::vector<char> used;
   };
 
   struct Candidate {
     std::vector<int> nodes;  // ascending
-    double score = 1.;
     bool hasFit = false;
     HelixFit fit;
   };
@@ -662,7 +658,7 @@ namespace gnnhelix {
       }
       for (int a = 0; a < 3; ++a) { A[a][a] += 1e-9; b[a] = -b[a]; }
       // solve A s = b (Gaussian elimination, partial pivoting)
-      int piv[3] = {0, 1, 2}; bool sing = false;
+      bool sing = false;
       double M[3][4];
       for (int a = 0; a < 3; ++a) { for (int c = 0; c < 3; ++c) M[a][c] = A[a][c]; M[a][3] = b[a]; }
       for (int c = 0; c < 3 && !sing; ++c) {
@@ -671,7 +667,6 @@ namespace gnnhelix {
         if (pr != c) for (int k = 0; k < 4; ++k) std::swap(M[pr][k], M[c][k]);
         for (int a = c + 1; a < 3; ++a) { const double f = M[a][c] / M[c][c]; for (int k = c; k < 4; ++k) M[a][k] -= f * M[c][k]; }
       }
-      (void)piv;
       if (sing) break;
       double s[3];
       for (int a = 2; a >= 0; --a) { double v = M[a][3]; for (int k = a + 1; k < 3; ++k) v -= M[a][k] * s[k]; s[a] = v / M[a][a]; }
@@ -851,7 +846,6 @@ namespace gnnhelix {
     }
   }
 
-  // _fit_helix_once
   inline bool fitHelixOnce(const Raw& raw, const std::vector<int>& nodes, const FitConfig& cfg, HelixFit& out) {
     const int n = (int)nodes.size();
     const int minh = std::max(cfg.min_hits, 4);
@@ -902,7 +896,7 @@ namespace gnnhelix {
     out.ok = true; out.R = c.R; out.xc = c.xc; out.yc = c.yc; out.lam = zp.lam; out.fz0 = zp.fz0;
     out.d0 = std::hypot(c.xc, c.yc) - c.R; out.chi2xy = c.chi2ndf; out.chi2zphi = zp.chi2ndf;
     out.nhits = n; out.nused = 0; for (char u : use) out.nused += u;
-    out.used = use; out.target_refit = false;
+    out.used = use;
     return true;
   }
 
@@ -916,7 +910,7 @@ namespace gnnhelix {
     HelixFit g;
     if (!fitHelixOnce(raw, nodes, tc, g) || g.chi2xy > cfg.target_refit_chi2 || g.chi2zphi > cfg.target_refit_chi2) { out = f; return okf; }
     if (okf && g.nused < f.nused - cfg.target_refit_max_loss) { out = f; return okf; }
-    g.target_refit = true; out = g;
+    out = g;
     return true;
   }
 
@@ -942,14 +936,11 @@ namespace gnnhelix {
       if (ra != rb) parent[rb] = ra;
     }
     if (ke.empty()) return;
-    std::map<int, Candidate> comp;  // by root (= label order of np.unique)
-    std::map<int, int> nedge;
+    std::map<int, Candidate> comp;  // by root
     std::vector<char> hasEdge(g.n, 0);
     for (int k : ke) { hasEdge[g.ei[k]] = hasEdge[g.ej[k]] = 1; }
     for (int i = 0; i < g.n; ++i) if (hasEdge[i]) comp[ufFind(parent, i)].nodes.push_back(i);
-    for (int k : ke) { auto& c = comp[ufFind(parent, g.ei[k])]; c.score += es[k]; ++nedge[ufFind(parent, g.ei[k])]; }
     for (auto& [r, c] : comp) {
-      c.score = (c.score - 1.) / nedge[r];
       if ((int)c.nodes.size() >= minHits) out.push_back(std::move(c));
     }
   }
@@ -978,7 +969,7 @@ namespace gnnhelix {
         }
       }
       if (!have) break;
-      Candidate m; m.nodes = std::move(bn); m.score = 0.5 * (cl[bi].score + cl[bj].score);
+      Candidate m; m.nodes = std::move(bn);
       std::vector<Candidate> ncl;
       for (size_t k = 0; k < cl.size(); ++k) if (k != bi && k != bj) ncl.push_back(std::move(cl[k]));
       ncl.push_back(std::move(m));
@@ -987,7 +978,7 @@ namespace gnnhelix {
     out.clear();
     for (auto& c : cl) {
       if ((int)c.nodes.size() < tc.min_hits) continue;
-      Candidate o; o.nodes = c.nodes; o.score = c.score;
+      Candidate o; o.nodes = c.nodes;
       o.hasFit = fitHelix(raw, o.nodes, tc.fit, o.fit);
       out.push_back(std::move(o));
     }
@@ -1032,7 +1023,7 @@ namespace gnnhelix {
       if (nodes.size() < 4) return false;
     }
     if ((int)nodes.size() < G.min_hits || f.chi2xy > G.chi_xy || f.chi2zphi > G.chi_zp || f.nused < G.used_frac * (double)nodes.size()) return false;
-    out = Candidate(); out.nodes = std::move(nodes); out.score = 1.;
+    out = Candidate(); out.nodes = std::move(nodes);
     out.hasFit = fitHelix(raw, out.nodes, tc.fit, out.fit);
     return true;
   }
@@ -1095,4 +1086,6 @@ namespace gnnhelix {
 
 }  // namespace gnnhelix
 }  // namespace mu2e
+#undef GNN_INL
+#undef GNN_TARGET_CLONES
 #endif
