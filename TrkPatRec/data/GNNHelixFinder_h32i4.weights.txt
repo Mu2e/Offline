@@ -1,5 +1,15 @@
 HELIXML_IN 1
 # exported from model.pt
+# Provenance
+# Model: "in_h32_i4_dp6sw_mix" - Interaction Network, hidden 32, 4 message-passing iterations, 2-layer MLPs with LayerNorm (41,122 parameters).
+# Training code: Mu2e/MLTrain, directory GNNHelixFinder/ (branch/PR MLTrain#15; commit: see PR). Recipe: GNNHelixFinder/configs/deployed_h32i4.yaml
+# Training samples (MLTrain README): ntuples (GNNHelixDump) of flat-momentum e-, flat e+ and cosmic samples with pileup:
+#   dig.mu2e.{FlateMinus,FlatePlus,CosmicSignal}Mix1BB.MDC2025be_best_v1_5.art (nominal tracker) and the same with MDC2025be_best_v2_0 (reduced tracker);
+#   graph sets of the two conditions are combined. Split by ntuple file (flat: 0035-0039 test, 0030-0034 validation; cosmics: 0018-0019 test, 0015-0017 validation).
+# Tracker configuration of the training samples: nominal (best_v1_5) and reduced (best_v2_0) tracker as named above; gas gain / noise settings: unknown - to be filled in.
+# Training: 30 epochs, batch 256, lr 0.002, seed 1 (config above). Date of training/export: unknown - to be filled in.
+# Export: python scripts/export_weights.py model/model.pt --out GNNHelixFinder_h32i4.weights.txt --config configs/deployed_h32i4.yaml  (run in MLTrain/GNNHelixFinder)
+# Validity: the node features include the straw energy deposit and hit resolutions, which depend on the tracker configuration; validate before use with other conditions.
 model kind in n_node 14 n_edge 7 hidden 32 n_iter 4 layers 2 layernorm 1
 graph max_dplane 6 tau 30.0 phimax 1.2 bkg_bit 6 feature_set 'v1' ncl_dphi 0.3 pos_scale 700.0 z_scale 1500.0 t_scale 30.0 edep_scale 0.004 ures_scale 20.0 vres_scale 3.0 dz_scale 300.0 dr_scale 300.0 kappa_scale 300.0 dz_clamp 20.0 tres_scale 5.0 wdist_scale 2.5 cnt_scale 4.0
 node_features x y z r cosphi sinphi dt edep nsh ures vres ux uy bkg
