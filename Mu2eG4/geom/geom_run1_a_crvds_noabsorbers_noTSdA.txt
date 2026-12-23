@@ -1,0 +1,14 @@
+// geom_run1_a_crvds_noabsorbers.txt also without the TS downstream absorber (TSdA), the polyethylene ring at the
+// entrance of the DS. Design study, not installed hardware.
+//
+// The virtual detectors ST_In, ST_Out and STMUpstream do not change: with the OPA volume present, they take
+// their radius from it.
+
+#include "Offline/Mu2eG4/geom/geom_run1_a_crvds_noabsorbers.txt"
+
+bool hasTSdA = false;
+
+// This tells emacs to view this file in c++ mode.
+// Local Variables:
+// mode:c++
+// End:
