@@ -1,0 +1,23 @@
+// Run 1A geometry with the five most downstream CRV-T modules directly above the DS (geom_run1_a_crvds.txt),
+// without the proton absorbers and without the TS downstream absorber (TSdA), the polyethylene ring at the
+// entrance of the DS. Design study, not installed hardware.
+//
+// The three proton absorber settings are those of geom_run1_a_stickman_noabsorbers.txt, which keeps the TSdA. Its
+// header explains why the OPA is filled with DS vacuum instead of removed, and what to set if the stopping target
+// moves.
+//
+// Use with CRVResponse/fcl/epilog_run1a_ds_v01.fcl and CRVReco/fcl/epilog_run1a_ds_v01.fcl, in place of the
+// run1a_v01 epilogs.
+
+#include "Offline/Mu2eG4/geom/geom_run1_a_crvds.txt"
+
+bool   protonabsorber.ipa.build              = false;
+string protonabsorber.outerPAMaterialName    = "DSVacuum";
+int    protonabsorber.oPASupportNSupportRing = 0;
+
+bool   hasTSdA = false;
+
+// This tells emacs to view this file in c++ mode.
+// Local Variables:
+// mode:c++
+// End:
