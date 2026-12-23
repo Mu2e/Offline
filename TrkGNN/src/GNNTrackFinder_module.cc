@@ -1,14 +1,14 @@
 //
 // GNNTrackFinder: GNN track finding on panel-level ComboHits (makePH), producing HelixSeeds for KinKal.
 //
-//   ComboHits -> graph (Δplane map) -> GNN (ONNX Runtime): hit class probabilities and edge scores
+//   ComboHits -> graph -> GNN (ONNX Runtime): hit class probabilities and edge scores
 //   -> hit groups (score cuts, connected components) -> per group: TimeCluster, then RobustHelixFit
-//   (circle fit, then φ-z fit for each helicity, best by φ-z residual) -> HelixSeed (HelixOK) -> KinKal.
+//   (circle fit, then phi-z fit for each helicity, best by phi-z residual) -> HelixSeed (HelixOK) -> KinKal.
 //
 // Replaces DeltaFinder, the time-cluster finders, the helix search of the helix finders and MergeHelices;
 // reuses the helix fit (RobustHelixFit) and the RobustHelixFinder steps needed for a valid seed
 // (fillFaceOrderedHits, updateT0, fillGoodHits; copied, as they are private to that module).
-// The GNN and its graph definition come from tracking-studies/exatrkx/gnn (model.py, build_graphs.py).
+// The GNN and its graph definition come from MLTrain (model.py, build_graphs.py).
 // All candidates are passed on (design option 1); routing by helicity/direction to the KinKal fits is planned.
 //
 // Calo model (ONNX with 4 inputs, model.IGNCalo): CaloClusters are a second node type with hit -> cluster edges
