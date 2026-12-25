@@ -75,4 +75,4 @@ services.ProditionsService.strawResponse.totDriftError : [
     11.10, 11.10, 11.10, 11.10, 11.10,
     11.10, 11.10, 11.10, 11.10, 11.10,
     11.10, 11.10, 11.10, 11.10, 11.10]
-sservices.ProditionsService.strawResponse.signedDriftRMS : [ 0.19, 0.19 , 0.19, 0.19, 0.19] # DNB retune after material model fixes
+services.ProditionsService.strawResponse.signedDriftRMS : [ 0.19, 0.19 , 0.19, 0.19, 0.19] # DNB retune after material model fixes
