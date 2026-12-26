@@ -356,9 +356,9 @@ namespace mu2e {
     mat = uniqueMaterialOrThrow( "Polyetheretherketone");
     {
       G4Material* Polyetheretherketone = new G4Material(mat.name, 1.32*CLHEP::g/CLHEP::cm3, 3);
-      Polyetheretherketone->AddMaterial(findMaterialOrThrow("G4_C"), 0.513514);
-      Polyetheretherketone->AddMaterial(findMaterialOrThrow("G4_H"), 0.405405);
-      Polyetheretherketone->AddMaterial(findMaterialOrThrow("G4_O"), 0.081081);
+      Polyetheretherketone->AddMaterial(findMaterialOrThrow("G4_C"), 0.791562);
+      Polyetheretherketone->AddMaterial(findMaterialOrThrow("G4_H"), 0.041956);
+      Polyetheretherketone->AddMaterial(findMaterialOrThrow("G4_O"), 0.166482);
     }
 
     //  FEP, AKA Teflon FEP, AKA flourinated ethylene propylene.
@@ -1395,13 +1395,13 @@ namespace mu2e {
 
     mat = uniqueMaterialOrThrow( "PolypropyleneFoam");
     {
-      //Polypropylene (CH3)
+      //Polypropylene (C3H6)n
       G4double density;
       G4int nel;
       G4Material *Polypropylene = new G4Material(mat.name, density = 0.04*CLHEP::g/CLHEP::cm3, nel=2);
       G4Element* H  = getElementOrThrow("H");
       G4Element* C  = getElementOrThrow("C");
-      Polypropylene->AddElement(H, 3 );
+      Polypropylene->AddElement(H, 2 );
       Polypropylene->AddElement(C, 1 );
     }
 
