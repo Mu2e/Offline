@@ -28,6 +28,7 @@
 #include "Math/Rotation3D.h"
 #include "art/Framework/Services/Registry/ServiceHandle.h"
 #include "cetlib_except/exception.h"
+#include <array>
 #include <cmath>
 #include <algorithm>
 #include <limits>
@@ -617,44 +618,21 @@ namespace mu2e {
     }
   }
 
-  // Append one averaged rectangular concrete passive-material plane for an ExtShield region.
-  // 'halfThickness' is the half material depth a track crosses along the normal
-  // (used for the energy-loss/scattering path length). All planes use the broad
-  // DS_HatchConcrete SurfaceId; a running index distinguishes the individual planes.
-  void KinKalGeomMaker::addConcretePlane(DetectorSystem const& det,
+  // Append one concrete slab: an axis-aligned box with center 'centerMu2e', half thickness 'halfThickness' along 'normalAxis' and half widths
+  // hw1, hw2 along the other two axes in increasing axis order.  All slabs use the DS_HatchConcrete SurfaceId; the index counts the slabs.
+  void KinKalGeomMaker::addConcreteSlab(DetectorSystem const& det,
       int normalAxis, VEC3 const& centerMu2e,
       double hw1, double hw2, double halfThickness, std::string const& material) {
-    // Build the plane's local frame. The Rectangle ctor takes (normal,udir,center,
-    // uHalfLen,vHalfLen) with vdir = normal x udir (right-handed). We pick udir/vdir
-    // as the two global axes orthogonal to the normal so the half-extents map cleanly.
-    VEC3 norm, udir;
-    double uhw, vhw;
-    switch(normalAxis) {
-      case 0: // x-normal (side walls): u=y, v=z
-        norm = VEC3(1.0,0.0,0.0); udir = VEC3(0.0,1.0,0.0); uhw = hw1; vhw = hw2; break;
-      case 1: // y-normal (roof): u=x, v=z (matches the Type-2 roof convention below)
-        norm = VEC3(0.0,1.0,0.0); udir = VEC3(1.0,0.0,0.0); uhw = hw1; vhw = hw2; break;
-      case 2: // z-normal (downstream endcap): u=x, v=y
-        norm = VEC3(0.0,0.0,1.0); udir = VEC3(1.0,0.0,0.0); uhw = hw1; vhw = hw2; break;
-      default:
-        throw cet::exception("Service") << "invalid concrete-plane normal axis " << normalAxis << std::endl;
-    }
-    // Split the crossing into two Gauss-point planes along the normal, at center +/- halfThickness/sqrt3,
-    // each carrying material half-depth 'halfThickness' (so the two together = the full slab depth
-    // 2*halfThickness). This integrates the bulk multiple scattering with a 2-point Gauss rule (exact
-    // for a uniform slab: reproduces the continuous angle-position covariance) while preserving the total
-    // crossed material, so energy loss is correct.
-    double const invSqrt3 = 1.0/std::sqrt(3.0);
-    auto const center0 = det.toDetector(centerMu2e);
-    for(int iplane = 0; iplane < 2; ++iplane) {
-      double const sign = iplane == 0 ? -1.0 : 1.0;
-      auto const center = center0 + (sign*halfThickness*invSqrt3)*norm;
-      auto const plane = std::make_shared<Rectangle>(norm, udir, center, uhw, vhw);
-      SurfaceId sid(SurfaceIdEnum::DS_HatchConcrete,
-                    static_cast<int>(kkg_->passiveMaterialPlanes_.size()));
-      kkg_->passiveMaterialPlanes_.emplace_back(sid, plane, material, halfThickness);
-      kkg_->map_.emplace(std::make_pair(sid, std::static_pointer_cast<Surface>(plane)));
-    }
+    if(normalAxis < 0 || normalAxis > 2)
+      throw cet::exception("Service") << "invalid concrete-slab normal axis " << normalAxis << std::endl;
+    std::array<double,3> half{0.0,0.0,0.0};
+    half[normalAxis] = halfThickness;
+    half[normalAxis == 0 ? 1 : 0] = hw1;
+    half[normalAxis == 2 ? 1 : 2] = hw2;
+    VEC3 const center = det.toDetector(centerMu2e);
+    VEC3 const hvec(half[0],half[1],half[2]);
+    SurfaceId const sid(SurfaceIdEnum::DS_HatchConcrete,static_cast<int>(kkg_->passiveMaterialVolumes_.size()));
+    kkg_->passiveMaterialVolumes_.emplace_back(sid,AxisAlignedBox(center - hvec,center + hvec),material);
   }
 
   namespace {
@@ -743,12 +721,12 @@ namespace mu2e {
         if(hasType(types,block.type) && std::find(mats.begin(),mats.end(),*block.material) == mats.end()) mats.push_back(*block.material);
       return mats;
     };
-    // One slab (a Gauss-plane pair) filling a box, normal along 'normalAxis'; in-plane half widths in addConcretePlane order
+    // One slab filling a box, normal along 'normalAxis'; in-plane half widths in addConcreteSlab order
     auto addSlab = [&](int normalAxis, AxisAlignedBox const& box, std::string const& material){
       if(box.empty()) return;
       int const a1 = (normalAxis == 0) ? 1 : 0;
       int const a2 = (normalAxis == 2) ? 1 : 2;
-      addConcretePlane(*det, normalAxis, box.center(), box.halfLength(a1), box.halfLength(a2), box.halfLength(normalAxis), material);
+      addConcreteSlab(*det, normalAxis, box.center(), box.halfLength(a1), box.halfLength(a2), box.halfLength(normalAxis), material);
     };
     // Each row of interlocking blocks is one slab filling the envelope of its blocks.
     // Roof, y-normal: main roof (types 2, 10, 23 over the DS, 29, 30 over the endcap) and upstream row (types 4, 9).
@@ -827,7 +805,7 @@ namespace mu2e {
       if(verts.empty()) return;
       auto const& off = solid.getOffsetFromMu2eOrigin();
       VEC3 const center(off.x() + mid(verts,false), off.y(), off.z() + mid(verts,true));
-      addConcretePlane(det, 1, center, spanHalf(verts,false), spanHalf(verts,true),
+      addConcreteSlab(det, 1, center, spanHalf(verts,false), spanHalf(verts,true),
                        solid.getYhalfThickness(), solid.getMaterial());
     };
     addSlab("dsAreaHatchBlock");
