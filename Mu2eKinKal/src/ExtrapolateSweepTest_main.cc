@@ -739,6 +739,56 @@ namespace {
     require(limited == 1 && unlimited == 2,"notBefore crossings " + std::to_string(limited) + " and " + std::to_string(unlimited));
   }
 
+  // The faces of a box (outward normals, as KinKalGeom passive material volumes) are crossed in sweep order, entering then leaving, with the path between the
+  // two equal to the straight chord; at an edge both faces are found at the same time.
+  void volumeFaces(TimeDir dir) {
+    double const half = 100.0;
+    std::vector<std::shared_ptr<KinKal::Rectangle>> faces;
+    VEC3 const axes[3] = {VEC3(1.0,0.0,0.0),VEC3(0.0,1.0,0.0),VEC3(0.0,0.0,1.0)};
+    for(int axis = 0; axis < 3; ++axis)
+      for(double sign : {-1.0,1.0})
+        faces.push_back(std::make_shared<KinKal::Rectangle>(sign*axes[axis],axes[(axis+1)%3],sign*half*axes[axis],half,half));
+    SweepTargetCollection targets;
+    for(auto const& face : faces){
+      SweepTarget target;
+      target.effect_ = SweepTarget::volumeface;
+      target.sid_ = mu2e::SurfaceId(mu2e::SurfaceIdEnum::DS_HatchConcrete,0);
+      target.surf_ = face.get();
+      target.pl_ = face.get();
+      target.rect_ = face;
+      target.reach_ = SweepTarget::plane;
+      target.maxcross_ = 0;
+      targets.push_back(target);
+    }
+    double const sgn = dir == TimeDir::forwards ? 1.0 : -1.0;
+    // in through the -x face and out through the +y face; then in through the edge where the -x and -y faces meet and out through the +y face
+    for(bool edge : {false,true}){
+      VEC3 const start = edge ? VEC3(-150.0,-200.0,10.0) : VEC3(-300.0,0.0,10.0);
+      VEC3 const mom = edge ? VEC3(50.0,100.0,0.0) : VEC3(100.0,40.0,0.0);
+      VEC3 const pin = edge ? VEC3(-100.0,-100.0,10.0) : VEC3(-100.0,80.0,10.0);
+      VEC3 const pout = edge ? VEC3(0.0,100.0,10.0) : VEC3(-50.0,100.0,10.0);
+      KinKal::ParticleState state(start,mom,0.0,105.658,1);
+      KinKal::KinematicLine line(state,VEC3(0.0,0.0,0.0),TimeRange(0.0,1.0));
+      line.setRange(TimeRange(0.0,600.0/line.speed(0.0)));
+      KinKal::ParticleTrajectory<KinKal::KinematicLine> traj(line);
+      auto found = allCrossings(traj,targets,dir,tol);
+      require(found.size() == (edge ? 3u : 2u),"box faces crossed " + std::to_string(found.size()) + " times");
+      // going backwards in time the sweep meets the exit first and enters there
+      auto const& first = found.front();
+      auto const& last = found.back();
+      require(sgn*first.pdir_.Dot(first.norm_) < 0.0 && sgn*last.pdir_.Dot(last.norm_) > 0.0,"box faces not entered then left in sweep order");
+      if(edge){
+        // the edge is the entry going forwards and the exit going backwards: both of its faces are found, at the same time
+        size_t const iedge = dir == TimeDir::forwards ? 0 : 1;
+        bool const paired = std::fabs(found[iedge].time_-found[iedge+1].time_)*line.speed(0.0) < 10.0*tol;
+        bool const sameway = (sgn*found[iedge].pdir_.Dot(found[iedge].norm_) < 0.0) == (sgn*found[iedge+1].pdir_.Dot(found[iedge+1].norm_) < 0.0);
+        require(paired && sameway,"edge crossing not found on both faces");
+      }
+      double const path = std::fabs(last.time_-first.time_)*line.speed(0.0);
+      require(std::fabs(path-(pout-pin).R()) < 10.0*tol,"path between the faces differs from the box chord");
+    }
+  }
+
   // Out-of-bounds crossings are accepted as near misses when enough of the projected position covariance is in bounds;
   // the near miss doesn't use up its group, and its material xing is inactive so it doesn't split the trajectory.
   void nearMiss(TimeDir dir, MatEnv::DetMaterial const& material) {
@@ -869,6 +919,7 @@ int main() {
       reachBound(dir);
       shellIncidence(dir);
       notBefore(dir);
+      volumeFaces(dir);
       invalidBoundaryInterior(dir,true);
       invalidBoundaryInterior(dir,false);
       closeCoplanar(dir);
@@ -885,7 +936,7 @@ int main() {
             shallowRecross<KinKal::LoopHelix>(dir,split,windows,reverse,*targetMaterial);
             shallowRecross<KinKal::CentralHelix>(dir,split,windows,reverse,*targetMaterial);
           }
-          for(auto pool : {SweepTarget::planeshell,SweepTarget::crvsector,SweepTarget::stfoil}){
+          for(auto pool : {SweepTarget::planeshell,SweepTarget::crvsector,SweepTarget::stfoil,SweepTarget::volumeface}){
             tangentRecross(dir,split,windows,pool,*targetMaterial,*differentMaterial,0);
             tangentRecross(dir,split,windows,pool,*targetMaterial,*differentMaterial,7);
           }
