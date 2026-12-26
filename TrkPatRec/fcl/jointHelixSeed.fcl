@@ -1,0 +1,15 @@
+# Joint helix fit to straw hits in tracker and calorimeter time clusters.
+physics.producers.SharedRawTC : {
+  module_type : MergeTimeClusterHits
+  IncludeAdditional : true
+  rawHits : TrigMakeSH
+  timeClusterSources : [ TrigTZClusterFinder, TrigCalTimePeakFinder ]
+  sourceHitCollections : [ TrigFlagPH, TrigFlagPH ]
+}
+
+physics.producers.NewSeeds : {
+#include "Offline/TrkPatRec/fcl/jointRun1AOnlineParameters.fcl"
+  rawHits : TrigMakeSH
+  clusterHits : TrigMakeSH
+  timeClusters : SharedRawTC
+}

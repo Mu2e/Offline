@@ -6,8 +6,11 @@
 
 // framework
 #include "fhiclcpp/types/Atom.h"
+#include "fhiclcpp/types/OptionalDelegatedParameter.h"
+#include "art/Utilities/make_tool.h"
+#include "Offline/TrkReco/inc/KalSeedSelector.hh"
 #include "fhiclcpp/types/Sequence.h"
-#include "fhiclcpp/ParameterSet.h"
+#include "cetlib_except/exception.h"
 #include "art/Framework/Principal/Event.h"
 #include "art/Framework/Principal/Handle.h"
 #include "art/Framework/Core/EDProducer.h"
@@ -15,7 +18,6 @@
 
 // data
 #include "Offline/RecoDataProducts/inc/KalSeed.hh"
-#include "Offline/DataProducts/inc/PDGCode.hh"
 #include "Offline/DataProducts/inc/SurfaceId.hh"
 
 // ROOT
@@ -23,8 +25,12 @@
 #include "TH1.h"
 
 // C++
+#include <algorithm>
+#include <cmath>
 #include <iostream>
 #include <map>
+#include <optional>
+#include <utility>
 
 namespace mu2e
 {
@@ -37,6 +43,9 @@ namespace mu2e
       using Comment=fhicl::Comment;
 
       fhicl::Atom<art::InputTag> seedTag{Name("TrackClusterCollection"), Comment("Input clustering of tracks")};
+      fhicl::OptionalDelegatedParameter selector{Name("Selector"), Comment("Optional fit selection and ranking tool")};
+      fhicl::Sequence<art::InputTag> trackOrder{Name("TrackCollections"),
+          Comment("TrackMatching inputs in tie-breaking order for Selector"), std::vector<art::InputTag>{}};
       fhicl::Atom<bool> useCaloHit{Name("prioritizeCaloHit"), Comment("Prioritize tracks that include a calorimeter hit"), false};
       fhicl::Atom<bool> makeHists{Name("makeHistograms"), Comment("Make debug histograms"), false};
       fhicl::Atom<int> debug{Name("debugLevel"), Comment("Debug printout level"), 0};
@@ -49,6 +58,8 @@ namespace mu2e
     void produce(art::Event& event) override;
     int resolve(const KalSeedPtr& k_1, const KalSeedPtr& k_2);
 
+    std::unique_ptr<KalSeedSelector> _selector;
+    std::vector<art::ProductToken<KalSeedCollection>> _tracks;
     art::InputTag _seedTag;
     bool _useCaloHit;
     bool _makeHists;
@@ -70,6 +81,14 @@ namespace mu2e
     _makeHists(conf().makeHists()),
     _debug(conf().debug())
   {
+    if (auto pset = conf().selector.get_if_present<fhicl::ParameterSet>()) {
+      if (_useCaloHit || conf().trackOrder().empty())
+        throw cet::exception("BADCONFIG") << "Selector requires TrackCollections and controls ranking";
+      _selector = art::make_tool<KalSeedSelector>(*pset);
+      for (auto const& tag : conf().trackOrder()) _tracks.push_back(consumes<KalSeedCollection>(tag));
+    } else if (!conf().trackOrder().empty()) {
+      throw cet::exception("BADCONFIG") << "TrackCollections requires Selector";
+    }
     produces<KalSeedPtrCollection>();
     if(_makeHists) {
       art::ServiceHandle<art::TFileService> tfs;
@@ -110,28 +129,37 @@ namespace mu2e
     const auto& clusters = *handle;
     if(_debug > 0) printf("[TrackResolution::%s::%s] Collection of %zu track clusters retrieved\n", __func__, moduleDescription().moduleLabel().c_str(), clusters.size());
 
+    // TrackMatching may append a transitive match late. Resolve equal hit counts
+    // in configured collection and fit order, independent of cluster traversal.
+    std::map<art::ProductID, size_t> order;
+    for (size_t i = 0; i < _tracks.size(); ++i)
+      order.emplace(event.getValidHandle(_tracks[i]).id(), i);
+    auto position = [&](KalSeedPtr const& ptr) { return std::make_pair(order.at(ptr.id()), ptr.key()); };
+
     // Go through the tracks and check for alternate track fit hypotheses using the same helix seed
     for (const auto& cluster : clusters) {
       if(cluster.empty()) continue;
       if(_debug > 1) printf("  Checking cluster of %zu tracks\n", cluster.size());
 
-      // Default to the first track, replacing it as needed
-      trkcol->push_back(cluster.front());
-      if(_makeHists) {
-        _hists.fitcon->Fill(trkcol->back()->fitConsistency());
-      }
-
-      // Resolve the overlap for each track in the cluster
-      const size_t ntrks = cluster.size();
-      for(size_t itrk = 1; itrk < ntrks; ++itrk) {
-        const KalSeedPtr k = cluster.at(itrk);
-        const int result = resolve(trkcol->back(), k);
-        if(_debug > 1) printf("  Resolving against track %zu has status %i\n", itrk, result);
-        if(result == kSecond) (*trkcol)[trkcol->size()-1] = k;
-        if(_makeHists) {
-          _hists.fitcon->Fill(k->fitConsistency());
+      KalSeedPtr best;
+      for (size_t i = 0; i < cluster.size(); ++i) {
+        auto const& candidate = cluster[i];
+        if (_makeHists) _hists.fitcon->Fill(candidate->fitConsistency());
+        if (_selector) {
+          if (!_selector->select(*candidate)) continue;
+          if (!best || _selector->isBetter(*best, *candidate) ||
+              (position(candidate) < position(best) && !_selector->isBetter(*candidate, *best)))
+            best = candidate;
+        } else if (i == 0) {
+          best = candidate;
+        } else {
+          const int result = resolve(best, candidate);
+          if (_debug > 1) printf("  Resolving against track %zu has status %i\n", i, result);
+          if (result == kSecond) best = candidate;
         }
       }
+      if (_selector && best.isNull()) continue;
+      trkcol->push_back(best);
 
       // Debug info for resolved track
       if(_debug > 1) {

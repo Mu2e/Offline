@@ -1,0 +1,25 @@
+# Run 1A joint helix seed producer. The three profiles use the same compiled fitter.
+# Include with the other prologs at the start of the job. Set rawHits, clusterHits and timeClusters where each producer is scheduled.
+BEGIN_PROLOG
+JointRun1ABase: {
+#include "Offline/TrkPatRec/fcl/jointRun1ASearch.fcl"
+}
+
+JointRun1AOnline: {
+#include "Offline/TrkPatRec/fcl/jointRun1AOnlineParameters.fcl"
+}
+
+JointRun1AProton: {
+  @table::JointRun1ABase
+  maxPt: 300
+  maxMomentum: 800
+  findMultipleHelices: false
+}
+
+JointRun1AOffline: {
+  @table::JointRun1ABase
+  maxPt: 140
+  maxMomentum: 400
+  findMultipleHelices: true
+}
+END_PROLOG

@@ -5,6 +5,7 @@
 // framework
 #include "fhiclcpp/types/Atom.h"
 #include "fhiclcpp/types/OptionalAtom.h"
+#include "fhiclcpp/types/OptionalTable.h"
 #include "fhiclcpp/types/OptionalSequence.h"
 #include "fhiclcpp/types/Sequence.h"
 #include "art/Framework/Core/EDFilter.h"
@@ -31,6 +32,11 @@
 
 using namespace CLHEP;
 // c++
+#include "Offline/CalorimeterGeom/inc/Calorimeter.hh"
+#include "Offline/RecoDataProducts/inc/CaloCluster.hh"
+#include "Offline/TrkPatRec/inc/HelixSeedConsistency.hh"
+#include "Offline/TrkPatRec/inc/StrawHelixQuality.hh"
+#include <optional>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -43,9 +49,113 @@ namespace mu2e
   class HelixFilter : public art::EDFilter
   {
   public:
+    struct StrawCutsConfig {
+      using Name = fhicl::Name;
+      using Comment = fhicl::Comment;
+      fhicl::Atom<unsigned> minCoreHits{Name("minCoreHits"),
+          Comment("Minimum number of straws within the core chi2 cut")};
+      fhicl::Atom<double> maxCoreChi2{Name("maxCoreChi2"),
+          Comment("Maximum individual straw chi2 for a core hit")};
+      fhicl::Atom<double> coreChi2Tolerance{Name("coreChi2Tolerance"),
+          Comment("Absolute tolerance at the core chi2 boundary")};
+      fhicl::Atom<double> maxReducedChi2{Name("maxReducedChi2"),
+          Comment("Maximum reduced chi2 over the straws on the seed")};
+      fhicl::Atom<unsigned> minHitsWithoutCalo{Name("minHitsWithoutCalo"),
+          Comment("Seeds with fewer hits require a matching calorimeter cluster")};
+      fhicl::Atom<double> caloSigma{Name("caloSigma"),
+          Comment("Transverse calorimeter position uncertainty (mm)")};
+      fhicl::Atom<double> maxCaloChi2{Name("maxCaloChi2"),
+          Comment("Maximum spatial chi2 for the calorimeter match")};
+      fhicl::Atom<double> maxTimingDeltaQ{Name("maxTimingDeltaQ"),
+          Comment("Maximum flight-time fit cost above the free-slope fit (negative disables)")};
+    };
+
+    struct StrawCuts {
+      explicit StrawCuts(const StrawCutsConfig& config) :
+          minCoreHits(config.minCoreHits()),
+          maxCoreChi2(config.maxCoreChi2()),
+          coreChi2Tolerance(config.coreChi2Tolerance()),
+          maxReducedChi2(config.maxReducedChi2()),
+          minHitsWithoutCalo(config.minHitsWithoutCalo()),
+          caloSigma(config.caloSigma()),
+          maxCaloChi2(config.maxCaloChi2()),
+          maxTimingDeltaQ(config.maxTimingDeltaQ()) {
+        if (!std::isfinite(coreChi2Tolerance) || coreChi2Tolerance < 0)
+          throw cet::exception("BADCONFIG") << "Invalid strawCuts.coreChi2Tolerance";
+      }
+
+      bool passesStrawFit(HelixSeed const& seed) const {
+        auto const& hel = seed.helix();
+        if (!std::isfinite(hel.lambda()) || hel.lambda() == 0 || hel.radius() <= 0)
+          return false;
+        auto const quality = strawHelixQuality(seed, maxCoreChi2 + coreChi2Tolerance);
+        return quality && quality->coreHits >= minCoreHits &&
+               quality->reducedChi2 <= maxReducedChi2;
+      }
+
+      // Short seeds need a calorimeter cluster near the extrapolated helix.
+      bool passesCaloMatch(HelixSeed const& seed) const {
+        if (minHitsWithoutCalo == 0)
+          return true;
+        unsigned n = 0;
+        for (auto const& h : seed.hits()) {
+          if (!h.flag().hasAnyProperty(StrawHitFlag::outlier))
+            ++n;
+        }
+        if (n >= minHitsWithoutCalo)
+          return true;
+        if (seed.timeCluster().isNull() || !seed.timeCluster().isAvailable())
+          return false;
+        auto const cc = seed.caloCluster();
+        if (cc.isNull() || !cc.isAvailable())
+          return false;
+        GeomHandle<Calorimeter> calo;
+        auto const p = calo->mu2eToTracker(calo->diskToMu2e(cc->diskID(), cc->cog3Vector()));
+        const double offset = .5 * (calo->G4Info().get<double>("diskCaseZLength") +
+                                    calo->G4Info().get<double>("BPPipeZOffset") +
+                                    calo->G4Info().get<double>("BPHoleZLength") +
+                                    calo->G4Info().get<double>("FEEZLength"));
+        auto const& h = seed.helix();
+        const double q =
+            calorimeterSpatialQ(h.centerx(), h.centery(), h.radius(), h.lambda(), h.fz0(),
+                                          p.x(), p.y(), p.z() - offset, caloSigma);
+        return std::isfinite(q) && q <= maxCaloChi2;
+      }
+
+      // Compare the measured hit times with the flight time predicted by the helix.
+      bool passesHitTiming(HelixSeed const& seed) const {
+        if (maxTimingDeltaQ < 0.)
+          return true;
+        std::vector<TimedZMeasurement> rows;
+        rows.reserve(seed.hits().size());
+        for (auto const& h : seed.hits()) {
+          if (h.flag().hasAnyProperty(StrawHitFlag::outlier))
+            continue;
+          auto const u = h.uDir(), v = h.vDir(), w = h.wDir();
+          const double zz =
+              h.uVar() * u.z() * u.z() + h.vVar() * v.z() * v.z() + h.wVar() * w.z() * w.z();
+          rows.push_back({h.pos().z(), h.correctedTime(), h.timeVar(), zz});
+        }
+        auto const result =
+            physicalTimingDeltaQ(rows, seed.helix().radius(), seed.helix().lambda());
+        return result.valid && result.deltaQ <= maxTimingDeltaQ;
+      }
+
+      unsigned minCoreHits;
+      double maxCoreChi2;
+      double coreChi2Tolerance;
+      double maxReducedChi2;
+      unsigned minHitsWithoutCalo;
+      double caloSigma;
+      double maxCaloChi2;
+      double maxTimingDeltaQ;
+    };
+
     struct HelixCutsConfig{
       using Name    = fhicl::Name;
       using Comment = fhicl::Comment;
+      fhicl::OptionalTable<StrawCutsConfig> strawCuts { Name("strawCuts"),
+        Comment("Use individual straw residuals in place of maxChi2XY and maxChi2PhiZ") };
       fhicl::Atom<bool>                       configured           {     Name("configured"),              Comment("configured") };
       fhicl::OptionalAtom<bool>               requireCaloCluster   {     Name("requireCaloCluster"),      Comment("requireCaloCluster") };
       fhicl::OptionalAtom<bool>               doHelicityCheck      {     Name("doHelicityCheck"),         Comment("doHelicityCheck") };
@@ -77,6 +187,11 @@ namespace mu2e
       HelixCutsTool(int helicity, const HelixCutsConfig& config):
         _configured  (config.configured()),
         _goodh       (config.helixFitFlag()){
+        if (auto cuts = config.strawCuts()) {
+          if (config.maxChi2XY() || config.maxChi2PhiZ())
+            throw cet::exception("BADCONFIG") << "Use either strawCuts or maxChi2XY/maxChi2PhiZ";
+          _strawCuts.emplace(*cuts);
+        }
         if (_configured){
           config.requireCaloCluster(_hascc);
           config.doHelicityCheck(_doHelicityCheck);
@@ -129,7 +244,7 @@ namespace mu2e
 
         //check the helicity
         if (_doHelicityCheck && !(Helix.helix().helicity() == Helicity(_hel)))  return false;
-        float mm2MeV = 3./10.;//FIXME!
+        constexpr float mm2MeV = RobustHelix::nominalMeVPerMm;
         HelixTool::StrawNoSignal noSignal;
         if (_trackerStatus) {
           noSignal = [status = _trackerStatus](StrawId const& sid) { return status->noSignal(sid) || status->suppress(sid); };
@@ -165,8 +280,9 @@ namespace mu2e
             (!_hascc || Helix.caloCluster().isNonnull()) &&
             nstrawhits >= _minnstrawhits &&
             hpT        >= _minpT         &&
-            chi2XY     <= _maxchi2XY     &&
-            chi2PhiZ   <= _maxchi2PhiZ   &&
+            (_strawCuts ? (_strawCuts->passesStrawFit(Helix) && _strawCuts->passesHitTiming(Helix) &&
+                           _strawCuts->passesCaloMatch(Helix))
+                        : (chi2XY <= _maxchi2XY && chi2PhiZ <= _maxchi2PhiZ)) &&
             d0         <= _maxd0         &&
             d0         >= _mind0         &&
             lambda     <= _maxlambda     &&
@@ -223,6 +339,7 @@ namespace mu2e
       double        _slopeSigMin     = 0.;
       bool          _useSlopeSigMax  = false;
       double        _slopeSigMax     = 0.;
+      std::optional<StrawCuts> _strawCuts;
       TrkFitFlag    _goodh; // helix fit flag
       bool          _prescaleUsingD0Phi = false;
       PhiPrescalingParams     _prescalerPar;

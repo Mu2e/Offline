@@ -2,6 +2,7 @@ cet_build_plugin(HelixFilter art::module
     REG_SOURCE src/HelixFilter_module.cc
     LIBRARIES REG      
       Offline::BFieldGeom
+      Offline::CalorimeterGeom
       Offline::DataProducts
       Offline::GeneralUtilities
       Offline::GeometryService

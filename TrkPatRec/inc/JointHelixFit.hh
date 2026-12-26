@@ -1,0 +1,1247 @@
+#ifndef TrkPatRec_JointHelixFit_hh
+#define TrkPatRec_JointHelixFit_hh
+
+#include <algorithm>
+
+// The coarse winding search scores the same sampled straws for many trial helices.
+// On x86-64, AVX2 can evaluate four straw residuals at once. This guard tests the
+// compiler target; vectorAvailable() checks the worker CPU before using AVX2.
+#if defined(__x86_64__)
+#include <immintrin.h>
+#endif
+
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include "Offline/RecoDataProducts/inc/RobustHelix.hh"
+#include "cetlib_except/exception.h"
+#include "CLHEP/Units/PhysicalConstants.h"
+#include <utility>
+#include <vector>
+
+namespace mu2e {
+
+  namespace jointHelix {
+
+    // At fixed q = d(phi)/dz, x and y are linear in the circle center and two
+    // sinusoid coefficients. Solve for these four parameters before varying q.
+    // Positions are in mm and q is in rad/mm.
+    constexpr double relativePivotTolerance = 1e-11;
+    constexpr double phaseConvergence = 1e-7;    // rad across the fitted z span
+    constexpr double positionConvergence = 1e-3; // mm
+    constexpr double minimumWindingStep = 1e-7;  // rad/mm
+    constexpr double minimumZScale = 100.;       // mm, for conditioning the joint normal matrix
+
+    // One measured position in tracker coordinates, with its Cartesian error covariance.
+    // The finder builds these from ComboHits and optionally supplies one calorimeter point.
+    struct Hit {
+      // For a tracker hit, id is the input collection index used to recover the pulse.
+      std::uint64_t id = 0;
+
+      // x, y, z are in mm. cxx, cyy and zVar are the x, y and z variances (mm^2);
+      // cxy, cxz and cyz are the covariances between coordinates (also mm^2).
+      double x = 0, y = 0, z = 0, cxx = 1, cxy = 0, cyy = 1, zVar = 0;
+      double cxz = 0, cyz = 0;
+
+      // Physical straw identifier. Several pulses on one straw count once when scoring.
+      std::uint64_t strawId = std::numeric_limits<std::uint64_t>::max();
+    };
+
+    // Momentum in MeV/c for unit charge, radius in mm and magnetic field in tesla.
+    constexpr double momentumPerMmTesla = CLHEP::c_light / 1000.;
+
+    // The trigger reports geometric momentum using its historical nominal-field convention.
+    constexpr double nominalMomentumPerMm = RobustHelix::nominalMeVPerMm;
+
+    // Search settings. JointHelixFinder supplies the configured values and field-dependent
+    // momentum conversion. See TrkPatRec/fcl/jointHelixSeed.fcl for the Run 1A settings.
+    struct Config {
+      // Transverse momentum bounds (MeV/c) and minimum straw-hit extent along z (mm).
+      double minPt;
+      double maxPt;
+      double minClusterSpan;
+
+      // Initial proposals may lie outside the final radius bounds by these factors.
+      // looseCenterScale limits the distance of the circle center from the tracker axis.
+      double looseMinRadiusScale;
+      double looseMaxRadiusScale;
+      // Each bit enables one winding trial. The fixed-grid finder starts with every trial enabled.
+      unsigned trialMask = ~0u;
+      double looseCenterScale;
+
+      // Two trial helices can represent one solution if their transverse separation
+      // (mm RMS) and accumulated phase difference (rad) are small enough.
+      double mergeDistance;
+      double mergePhase;
+
+      // Shrink the winding grid by refineStepDivisor at each level. coarseSigmaDivisor
+      // converts the grid spacing into transverse smearing; trustStepFraction limits a fit step.
+      double refineStepDivisor;
+      double coarseSigmaDivisor;
+      double trustStepFraction;
+
+      // Search bounds for alternate |dphi/dz| (rad/mm). aliasSigma is the initial
+      // transverse smearing (mm). Offset and step fractions are relative to the trial rate.
+      double aliasQMin;
+      double aliasQMax;
+      double aliasSigma;
+      double aliasOffsetFraction;
+      double aliasCoarseStep;
+      double aliasNativeStep;
+      unsigned aliasCoarseIterations;
+      unsigned aliasNativeIterations;
+
+      // skipImpossibleSupport permits an early exit when too few distinct straws remain.
+      bool skipImpossibleSupport;
+
+      // Main search bounds in |dphi/dz| (rad/mm) and circle radius (mm).
+      // bfieldConversion converts a geometric momentum in mm to MeV/c at the event field.
+      double qMin, qMax, minRadius, maxRadius;
+      double minMomentum, maxMomentum, bfieldConversion;
+
+      // Trial rates per winding sign, maximum sampled pulses, and numbers of tracker
+      // quadruplets and tracker pairs with a calorimeter point used to propose circles.
+      std::size_t frequenciesPerSign, maxHits, quadSubsets, caloPairSubsets;
+
+      // First score up to probeHits straws. Keep perFrequency proposals per rate
+      // and up to modeBank distinct solutions across rates. refineLevels counts grid
+      // refinements; irlsIterations limits reweighted fit steps at each coarse level.
+      std::size_t probeHits, perFrequency, modeBank, refineLevels, irlsIterations;
+
+      // Minimum compatible straws, maximum refinement steps at measured hit errors,
+      // and maximum trial step lengths per fit step.
+      std::size_t minInliers, nativeIterations, maxLineSearch;
+
+      // Upper limits on a single score contribution at coarse and final resolution.
+      // inlierQ is a cut on a hit's squared residual in error units (dimensionless).
+      double coarseCap, nativeCap, inlierQ;
+
+      // Project z uncertainty into the transverse residual. The protected search
+      // also tests momentum and impact parameter when ranking a winding.
+      // auditInBandAliases includes alternate rates inside the target pitch range.
+      bool propagateZ;
+      bool targetKinematicBank;
+      bool auditInBandAliases;
+
+      // Minimum momentum by winding sign (MeV/c) and signed impact parameter bounds (mm).
+      double targetMinPositiveMomentum, targetMinNegativeMomentum, targetD0Min,
+             targetD0Max;
+
+      // Target |dphi/dz| bounds from inverse pitch (rad/mm), and the maximum number
+      // of distinct competing solutions retained.
+      double eligibleQMin, eligibleQMax;
+      std::size_t challengerBank;
+
+      // Refit leading modes at q times each aliasFactor. aliasMinMomentum (MeV/c)
+      // and aliasCheckModes limit which modes are tested. A veto requires a sufficient
+      // score improvement and shared fraction of the original mode's inlier pulse IDs.
+      bool aliasCheck;
+      std::vector<double> aliasFactors;
+      double aliasMinMomentum;
+      std::size_t aliasCheckModes;
+      double aliasMinDeltaCost, aliasMinSharedFraction;
+
+      // Initial state for reproducible selection of small hit subsets.
+      std::uint64_t randomSeed;
+    };
+
+    // One candidate helix. At the reference plane z0 (midpoint of the sampled z range),
+    // the offset from the circle center is (a, -b). Winding rotates this offset as z changes.
+    struct Model {
+      // cx, cy are the transverse center (mm); a and b are offsets (mm).
+      // q is signed dphi/dz (rad/mm), the inverse of RobustHelix::lambda(); z0 is in mm.
+      double cx = 0, cy = 0, a = 0, b = 0, q = 0, z0 = 0;
+
+      double cost = std::numeric_limits<double>::infinity();
+
+      // Number of compatible straws. inlierIds records their selected pulse indices
+      // when checking for shared measurements between winding hypotheses.
+      std::size_t inliers = 0;
+      std::vector<std::uint64_t> inlierIds;
+
+      // Cached (x,y) in mm at the low, middle and high z planes for comparing candidates.
+      std::array<double, 6> signature{};
+      bool signatureValid = false;
+
+      bool aliasDominated = false;
+
+      double radius() const { return std::hypot(a, b); }
+
+      std::array<double, 2> position(double z) const {
+        const double c = std::cos(q * (z - z0)), s = std::sin(q * (z - z0));
+        return {cx + a * c + b * s, cy + a * s - b * c};
+      }
+    };
+
+    namespace detail {
+
+      using Normal = std::array<double, 14>; // ten symmetric matrix entries, four RHS entries
+
+      // Per-hit quantities at a trial winding rate: c and s are cos and sin of
+      // q*(z-z0); wxx, wxy and wyy are inverse transverse covariance entries (1/mm^2).
+      // logDetRatio corrects the score for projecting the z error. normal holds this
+      // hit's contribution to the four-parameter weighted fit.
+      struct Basis {
+        double c = 0, s = 0, wxx = 0, wxy = 0, wyy = 0, logDetRatio = 0;
+        Normal normal{};
+      };
+
+      inline std::size_t index(std::size_t i, std::size_t j) {
+        if (i > j)
+          std::swap(i, j);
+        return i * 4 - i * (i - 1) / 2 + (j - i);
+      }
+
+      inline bool inverse(const Hit& h, double sigma2, double& xx, double& xy, double& yy) {
+        const double a = h.cxx + sigma2, b = h.cxy, d = h.cyy + sigma2, det = a * d - b * b;
+        if (!(a > 0 && d > 0 && det > 0) || !std::isfinite(det))
+          return false;
+        xx = d / det;
+        xy = -b / det;
+        yy = a / det;
+        return true;
+      }
+
+      inline void assemble(const Hit& h, Basis& b) {
+        const std::array<double, 4> hx{1, 0, b.c, b.s}, hy{0, 1, b.s, -b.c};
+        for (std::size_t i = 0; i < 4; ++i) {
+          b.normal[10 + i] =
+              hx[i] * (b.wxx * h.x + b.wxy * h.y) + hy[i] * (b.wxy * h.x + b.wyy * h.y);
+          for (std::size_t j = i; j < 4; ++j)
+            b.normal[index(i, j)] = b.wxx * hx[i] * hx[j] +
+                                    b.wxy * (hx[i] * hy[j] + hy[i] * hx[j]) + b.wyy * hy[i] * hy[j];
+        }
+      }
+
+      inline Basis basis(const Hit& h, double q, double z0, double sigma2) {
+        Basis b;
+        b.c = std::cos(q * (h.z - z0));
+        b.s = std::sin(q * (h.z - z0));
+        if (!inverse(h, sigma2, b.wxx, b.wxy, b.wyy))
+          return b;
+        assemble(h, b);
+        return b;
+      }
+
+      // A shift in measured z moves the predicted (x,y) along the helix tangent.
+      // Project that uncertainty into the transverse residual. The log determinant
+      // term in the score accounts for the width of this projected error ellipse.
+      inline Basis projectedBasis(const Hit& h, const Basis& design, const Basis& tangent,
+                                  const Model& m, double sigma2, bool buildNormal) {
+        Basis b = design;
+        const double tx = m.q * (-m.a * tangent.s + m.b * tangent.c);
+        const double ty = m.q * (m.a * tangent.c + m.b * tangent.s);
+        Hit effective = h;
+        effective.cxx = h.cxx + tx * tx * h.zVar - 2 * tx * h.cxz;
+        effective.cxy = h.cxy + tx * ty * h.zVar - tx * h.cyz - ty * h.cxz;
+        effective.cyy = h.cyy + ty * ty * h.zVar - 2 * ty * h.cyz;
+        if (!inverse(effective, sigma2, b.wxx, b.wxy, b.wyy)) {
+          b.wxx = b.wyy = b.wxy = 0;
+          b.logDetRatio = std::numeric_limits<double>::infinity();
+          return b;
+        }
+
+        const double det = effective.cxx * effective.cyy - effective.cxy * effective.cxy;
+        const double base = h.cxx * h.cyy - h.cxy * h.cxy;
+        b.logDetRatio = std::log(det / base);
+        if (buildNormal)
+          assemble(h, b);
+        return b;
+      }
+
+      inline void add(Normal& n, const Basis& b, double weight = 1) {
+        for (std::size_t i = 0; i < 14; ++i)
+          n[i] += weight * b.normal[i];
+      }
+
+      inline bool solve(Normal n, Model& m) {
+        double a[4][5]{};
+        double scale = 0;
+        for (std::size_t i = 0; i < 4; ++i) {
+          for (std::size_t j = 0; j < 4; ++j)
+            a[i][j] = n[index(i, j)];
+          a[i][4] = n[10 + i];
+          scale = std::max(scale, std::abs(a[i][i]));
+        }
+
+        if (!(scale > 0) || !std::isfinite(scale)) {
+          return false;
+        }
+
+        for (std::size_t j = 0; j < 4; ++j) {
+          std::size_t p = j;
+          for (std::size_t k = j + 1; k < 4; ++k)
+            if (std::abs(a[k][j]) > std::abs(a[p][j]))
+              p = k;
+          if (!(std::abs(a[p][j]) > relativePivotTolerance * scale)) {
+            return false;
+          }
+          if (p != j)
+            for (std::size_t k = j; k < 5; ++k)
+              std::swap(a[p][k], a[j][k]);
+          const double pivot = a[j][j];
+          for (std::size_t k = j; k < 5; ++k)
+            a[j][k] /= pivot;
+          for (std::size_t i = 0; i < 4; ++i)
+            if (i != j) {
+              const double t = a[i][j];
+              for (std::size_t k = j; k < 5; ++k)
+                a[i][k] -= t * a[j][k];
+            }
+        }
+
+        for (std::size_t j = 0; j < 4; ++j)
+          if (!std::isfinite(a[j][4])) {
+            return false;
+          }
+        m.cx = a[0][4];
+        m.cy = a[1][4];
+        m.a = a[2][4];
+        m.b = a[3][4];
+        return true;
+      }
+
+      inline double residual(const Hit& h, const Basis& b, const Model& m) {
+        if (!(b.wxx > 0 && b.wyy > 0))
+          return std::numeric_limits<double>::infinity();
+        const double dx = m.cx + m.a * b.c + m.b * b.s - h.x,
+                     dy = m.cy + m.a * b.s - m.b * b.c - h.y;
+        const double q = b.wxx * dx * dx + 2 * b.wxy * dx * dy + b.wyy * dy * dy;
+        return std::isfinite(q) ? std::max(0., q) : std::numeric_limits<double>::infinity();
+      }
+
+      inline std::uint64_t next(std::uint64_t& state) {
+        state ^= state >> 12;
+        state ^= state << 25;
+        state ^= state >> 27;
+        return state * 2685821657736338717ULL;
+      }
+
+      inline bool loosePhysical(const Model& m, const Config& c) {
+        return std::isfinite(m.radius()) && m.radius() > c.looseMinRadiusScale * c.minRadius &&
+               m.radius() < c.looseMaxRadiusScale * c.maxRadius &&
+               std::hypot(m.cx, m.cy) < c.looseCenterScale * c.maxRadius;
+      }
+
+      inline bool inWindingRange(double q, Config const& c) {
+        return std::abs(q) >= c.qMin && std::abs(q) <= c.qMax;
+      }
+
+      inline bool physical(const Model& m, const Config& c) {
+        const double r = m.radius(), p = c.bfieldConversion * std::sqrt(r * r + 1 / (m.q * m.q));
+        return r >= c.minRadius && r <= c.maxRadius && p >= c.minMomentum && p <= c.maxMomentum;
+      }
+
+      // Two seeds of the same winding sign can agree at the middle of the cluster
+      // and separate at its ends. Compare their accumulated phase and their RMS
+      // transverse separation at the first, middle and last z of the fitted span.
+      inline bool equivalent(const Model& a, const Model& b, double span, double tolerance,
+                             double maxPhase) {
+        if (a.q * b.q < 0)
+          return false;
+        if (std::abs(a.q - b.q) * span > maxPhase)
+          return false;
+        double dist = 0;
+        if (a.signatureValid && b.signatureValid) {
+          for (std::size_t i = 0; i < 6; ++i)
+            dist += (a.signature[i] - b.signature[i]) * (a.signature[i] - b.signature[i]);
+        } else
+          for (double offset : {-.5, 0., .5}) {
+            const auto x = a.position(a.z0 + span * offset), y = b.position(a.z0 + span * offset);
+            dist += (x[0] - y[0]) * (x[0] - y[0]) + (x[1] - y[1]) * (x[1] - y[1]);
+          }
+        return dist < 3 * tolerance * tolerance;
+      }
+
+      inline void bankInsert(std::vector<Model>& bank, const Model& m, std::size_t capacity,
+                             double span, double tolerance, double maxPhase) {
+        Model candidate = m;
+        for (std::size_t j = 0; j < 3; ++j) {
+          const auto p = m.position(m.z0 + (.5 * j - .5) * span);
+          candidate.signature[2 * j] = p[0];
+          candidate.signature[2 * j + 1] = p[1];
+        }
+
+        candidate.signatureValid = true;
+        for (auto& old : bank)
+          if (equivalent(old, candidate, span, tolerance, maxPhase)) {
+            if (candidate.cost < old.cost)
+              old = candidate;
+            std::sort(bank.begin(), bank.end(),
+                      [](const Model& a, const Model& b) { return a.cost < b.cost; });
+            return;
+          }
+        bank.push_back(candidate);
+        std::sort(bank.begin(), bank.end(),
+                  [](const Model& a, const Model& b) { return a.cost < b.cost; });
+        if (bank.size() > capacity)
+          bank.resize(capacity);
+      }
+
+      inline double hitChi2(Hit const& hit, Model const& model, bool propagateZ) {
+        auto b = basis(hit, model.q, model.z0, 0);
+        if (propagateZ) b = projectedBasis(hit, b, b, model, 0, false);
+        return residual(hit, b, model);
+      }
+
+    } // namespace detail
+
+    class Seeder {
+      friend class HelixSearch;
+      Config cfg_;
+      std::vector<Hit> hits_;
+      std::vector<std::vector<std::size_t>> groups_;
+      std::optional<Hit> calo_;
+      double z0_ = 0, span_ = 0;
+      using Bases = std::vector<detail::Basis>;
+
+      bool prepareHits(std::vector<Hit>& input) {
+        // Prepare one ordered pulse list for both searches.
+        for (auto& h : input)
+          if (h.strawId == std::numeric_limits<std::uint64_t>::max())
+            h.strawId = h.id;
+        input.erase(std::remove_if(input.begin(), input.end(),
+                                   [](const Hit& h) {
+                                     double a, b, c;
+                                     return !std::isfinite(h.x) || !std::isfinite(h.y) ||
+                                            !std::isfinite(h.z) || !detail::inverse(h, 0, a, b, c);
+                                   }),
+                    input.end());
+        std::sort(input.begin(), input.end(),
+                  [](const Hit& a, const Hit& b) { return a.id < b.id; });
+        input.erase(std::unique(input.begin(), input.end(),
+                                [](const Hit& a, const Hit& b) { return a.id == b.id; }),
+                    input.end());
+        std::sort(input.begin(), input.end(), [](const Hit& a, const Hit& b) {
+          return a.z < b.z || (a.z == b.z && a.id < b.id);
+        });
+
+        if (input.size() < 4)
+          return false;
+
+        // Keep both ends of the cluster when sampling hits in z order.
+        const std::size_t n = std::min(input.size(), cfg_.maxHits);
+
+        hits_.reserve(n);
+        for (std::size_t i = 0; i < n; ++i)
+          hits_.push_back(input[i * (input.size() - 1) / (n - 1)]);
+
+        // Group pulses by physical straw before testing how much independent support the cluster has.
+        for (std::size_t i = 0; i < hits_.size(); ++i) {
+          std::size_t g = 0;
+          while (g < groups_.size() &&
+                 hits_[groups_[g].front()].strawId != hits_[i].strawId)
+            ++g;
+          if (g == groups_.size())
+            groups_.push_back({});
+          groups_[g].push_back(i);
+        }
+
+        if (groups_.size() < 4 || (cfg_.skipImpossibleSupport && groups_.size() < cfg_.minInliers))
+          return false;
+
+        z0_ = .5 * (hits_.front().z + hits_.back().z);
+        span_ = hits_.back().z - hits_.front().z;
+
+        return span_ >= cfg_.minClusterSpan;
+      }
+
+      void sampleStraws(std::vector<std::array<std::size_t, 4>>& quads,
+                        std::vector<std::array<std::size_t, 2>>& pairs) const {
+        // Reuse the same straw subsets at every trial winding. The four-straw
+        // proposals and the two-straw-plus-calo proposals give the fit starting
+        // points even when unrelated hits spoil the whole-cluster estimate.
+        std::uint64_t random = cfg_.randomSeed;
+        for (std::size_t k = 0; k < cfg_.quadSubsets; ++k) {
+          std::array<std::size_t, 4> a{}, group{};
+          for (std::size_t j = 0; j < 4; ++j) {
+            group[j] = detail::next(random) % groups_.size();
+            for (std::size_t retry = 0; retry <= j; ++retry) {
+              bool duplicate = false;
+              for (std::size_t h = 0; h < j; ++h)
+                if (group[h] == group[j])
+                  duplicate = true;
+              if (!duplicate)
+                break;
+              group[j] = (group[j] + 1) % groups_.size();
+            }
+            const auto& g = groups_[group[j]];
+            a[j] = g[detail::next(random) % g.size()];
+          }
+          quads.push_back(a);
+        }
+
+        if (calo_)
+          for (std::size_t k = 0; k < cfg_.caloPairSubsets; ++k) {
+            const std::size_t a = detail::next(random) % groups_.size();
+            std::size_t b = detail::next(random) % groups_.size();
+            if (a == b)
+              b = (b + 1) % groups_.size();
+            const auto& ga = groups_[a];
+            const auto& gb = groups_[b];
+            pairs.push_back(
+                {ga[detail::next(random) % ga.size()], gb[detail::next(random) % gb.size()]});
+          }
+      }
+
+      Bases prepare(double q, double sigma2, bool normal = true) {
+        Bases v;
+        v.reserve(hits_.size());
+        for (const auto& h : hits_) {
+          detail::Basis b;
+          b.c = std::cos(q * (h.z - z0_));
+          b.s = std::sin(q * (h.z - z0_));
+          detail::inverse(h, sigma2, b.wxx, b.wxy, b.wyy);
+          if (normal)
+            detail::assemble(h, b);
+          v.push_back(b);
+        }
+        return v;
+      }
+
+      // Optional vectorized preliminary score: count valid rows of hit coordinates,
+      // phase cosines/sines and inverse covariance entries in separate arrays.
+      struct ProbeRows {
+        bool valid = false;
+        std::size_t count = 0;
+        std::array<double, 128> x, y, c, s, xx, xy, yy;
+      } probe_;
+
+      // Without AVX2 support on the worker,
+      // prepareProbe leaves valid false and scoring calls detail::residual per hit.
+      static bool vectorAvailable() {
+#if defined(__x86_64__)
+        static const bool available = __builtin_cpu_supports("avx2");
+        return available;
+#else
+        return false;
+#endif
+      }
+
+      void prepareProbe(Bases const& bases) {
+        probe_.valid = false;
+        if (!vectorAvailable())
+          return;
+        auto n = std::min(cfg_.probeHits, groups_.size());
+        if (n > probe_.x.size())
+          return;
+        for (std::size_t k = 0; k < n; ++k) {
+          auto g = k * (groups_.size() - 1) / (n - 1);
+          if (groups_[g].size() != 1)
+            return;
+          auto i = groups_[g].front();
+          auto const& h = hits_[i];
+          auto const& b = bases[i];
+          if (!(b.wxx > 0 && b.wyy > 0 && std::isfinite(b.wxx) && std::isfinite(b.wxy) &&
+                std::isfinite(b.wyy) && std::isfinite(b.c) && std::isfinite(b.s)))
+            return;
+          probe_.x[k] = h.x;
+          probe_.y[k] = h.y;
+          probe_.c[k] = b.c;
+          probe_.s[k] = b.s;
+          probe_.xx[k] = b.wxx;
+          probe_.xy[k] = b.wxy;
+          probe_.yy[k] = b.wyy;
+        }
+        for (std::size_t k = n; k < ((n + 3) / 4) * 4; ++k) {
+          probe_.x[k] = probe_.y[k] = probe_.c[k] = probe_.s[k] = probe_.xx[k] = probe_.xy[k] =
+              probe_.yy[k] = 0;
+        }
+        probe_.count = n;
+        probe_.valid = true;
+      }
+
+      // For each trial helix, we check how closely it passes the measured straw hits.
+      // AVX2 instructions do that arithmetic for four hits at once. The compiler defines
+      // __x86_64__ when building for a 64-bit x86 processor, so this #if keeps those
+      // instructions out of builds for other processors. They score one hit at a time.
+      // Even on x86-64, vectorAvailable() checks that the CPU running the job supports AVX2.
+#if defined(__x86_64__)
+      __attribute__((target("avx2,no-fma"))) static void
+      probeFour(ProbeRows const& p, Model const& m, std::size_t k, double* result) {
+        const auto c = _mm256_loadu_pd(p.c.data() + k), s = _mm256_loadu_pd(p.s.data() + k);
+        const auto a = _mm256_set1_pd(m.a), b = _mm256_set1_pd(m.b);
+        // A fused multiply-add rounds once. Keep the two operations separate here
+        // to match the rounding in the one-hit calculation.
+        const auto dx =
+            _mm256_sub_pd(_mm256_add_pd(_mm256_add_pd(_mm256_set1_pd(m.cx), _mm256_mul_pd(a, c)),
+                                        _mm256_mul_pd(b, s)),
+                          _mm256_loadu_pd(p.x.data() + k));
+        const auto dy =
+            _mm256_sub_pd(_mm256_sub_pd(_mm256_add_pd(_mm256_set1_pd(m.cy), _mm256_mul_pd(a, s)),
+                                        _mm256_mul_pd(b, c)),
+                          _mm256_loadu_pd(p.y.data() + k));
+        const auto left = _mm256_mul_pd(_mm256_mul_pd(_mm256_loadu_pd(p.xx.data() + k), dx), dx);
+        const auto middle = _mm256_mul_pd(
+            _mm256_mul_pd(_mm256_mul_pd(_mm256_set1_pd(2.), _mm256_loadu_pd(p.xy.data() + k)), dx),
+            dy);
+        const auto right = _mm256_mul_pd(_mm256_mul_pd(_mm256_loadu_pd(p.yy.data() + k), dy), dy);
+        _mm256_storeu_pd(result, _mm256_add_pd(_mm256_add_pd(left, middle), right));
+      }
+#endif
+
+      void evaluateProbeFour(Model const& m, std::size_t k, double* result) const {
+#if defined(__x86_64__)
+        probeFour(probe_, m, k, result);
+#else
+        (void)m;
+        (void)k;
+        (void)result;
+#endif
+        for (std::size_t j = 0; j < 4; ++j)
+          result[j] = std::isfinite(result[j]) ? std::max(0., result[j])
+                                               : std::numeric_limits<double>::infinity();
+      }
+
+      bool eligible(const Model& m) const {
+        return std::abs(m.q) >= cfg_.eligibleQMin && std::abs(m.q) <= cfg_.eligibleQMax;
+      }
+
+      bool targetCompatible(const Model& m) const {
+        if (!eligible(m))
+          return false;
+        const double r = m.radius(), p = nominalMomentumPerMm * std::hypot(r, 1 / m.q),
+                     d0 = std::hypot(m.cx, m.cy) - r;
+        return p >= (m.q > 0 ? cfg_.targetMinPositiveMomentum : cfg_.targetMinNegativeMomentum) &&
+               d0 >= cfg_.targetD0Min && d0 <= cfg_.targetD0Max;
+      }
+
+      bool inTargetBank(const Model& m) const {
+        return cfg_.targetKinematicBank ? targetCompatible(m) : eligible(m);
+      }
+
+      template <bool Probe>
+      double coarseScore(Model& m, Bases const& bases, detail::Basis const* cb, double cap,
+                         double cutoff) {
+        double cost = 0;
+        m.inliers = 0;
+        const auto n = Probe ? std::min(cfg_.probeHits, groups_.size()) : groups_.size();
+        double vectorQ[4]{};
+
+        // Each sampled straw has one pulse here. Add its score in the usual straw order
+        // so a poor helix crosses the rejection threshold at the same hit.
+        if constexpr (Probe) {
+          if (probe_.valid && probe_.count == n) {
+            for (std::size_t k = 0; k < n; ++k) {
+              if (k % 4 == 0)
+                evaluateProbeFour(m, k, vectorQ);
+              const double best = vectorQ[k % 4];
+              cost += std::min(cap, best);
+              if (best < cfg_.inlierQ)
+                ++m.inliers;
+              if (cost > cutoff) {
+                m.cost = cost;
+                return cost;
+              }
+            }
+            if (cb) {
+              cost += std::min(cap, detail::residual(*calo_, *cb, m));
+            }
+            m.cost = cost;
+            return cost;
+          }
+        }
+        for (std::size_t k = 0; k < n; ++k) {
+          auto g = Probe ? k * (groups_.size() - 1) / (n - 1) : k;
+          double best = std::numeric_limits<double>::infinity();
+          for (auto i : groups_[g]) {
+            const double q = detail::residual(hits_[i], bases[i], m);
+            if (q < best)
+              best = q;
+          }
+          cost += std::min(cap, best);
+          if (best < cfg_.inlierQ)
+            ++m.inliers;
+          if (cost > cutoff) {
+            m.cost = cost;
+            return cost;
+          }
+        }
+        if (cb) {
+          cost += std::min(cap, detail::residual(*calo_, *cb, m));
+        }
+        m.cost = cost;
+        return cost;
+      }
+
+      // Give each physical straw one vote. When a straw has several pulses, use
+      // the lowest-cost pulse. Cap its contribution so an unrelated straw hit
+      // cannot dominate the ranking. A calo cluster adds a separate position term.
+      double score(Model& m, const Bases& bases, const detail::Basis* cb, double cap, bool probe,
+                   bool native, double cutoff = std::numeric_limits<double>::infinity()) {
+        if (!native)
+          return probe ? coarseScore<true>(m, bases, cb, cap, cutoff)
+                       : coarseScore<false>(m, bases, cb, cap, cutoff);
+        double cost = 0;
+        m.inliers = 0;
+        const std::size_t n = probe ? std::min(cfg_.probeHits, groups_.size()) : groups_.size();
+        for (std::size_t k = 0; k < n; ++k) {
+          const std::size_t g = probe ? k * (groups_.size() - 1) / (n - 1) : k;
+          double best = std::numeric_limits<double>::infinity(), bestQ = best;
+          for (auto i : groups_[g]) {
+            const auto b = cfg_.propagateZ
+                               ? detail::projectedBasis(hits_[i], bases[i], bases[i], m, 0, false)
+                               : bases[i];
+            const double q = detail::residual(hits_[i], b, m),
+                         term = q + (cfg_.propagateZ ? b.logDetRatio : 0);
+            if (term < best) {
+              best = term;
+              bestQ = q;
+            }
+          }
+          cost += std::min(cap, best);
+          if (bestQ < cfg_.inlierQ)
+            ++m.inliers;
+        }
+        if (cb) {
+          const auto b =
+              cfg_.propagateZ ? detail::projectedBasis(*calo_, *cb, *cb, m, 0, false) : *cb;
+          const double q = detail::residual(*calo_, b, m);
+          const double term = std::min(cap, q + (cfg_.propagateZ ? b.logDetRatio : 0));
+          cost += term;
+        }
+        m.cost = cost;
+        return cost;
+      }
+
+      // Five-parameter local profile step: four linear coefficients plus scaled q.
+      // Equilibrating the small normal matrix avoids the q-column unit disparity.
+      bool jointStep(Model& m, const Bases& bases, const detail::Basis* cb, double sigma2,
+                     double trustQ, std::array<double, 5>& delta) {
+        double a[5][5]{}, rhs[5]{};
+        std::size_t supported = 0;
+        const double scaleZ = std::max(minimumZScale, .5 * span_);
+        const double cap = sigma2 > 0 ? cfg_.coarseCap : cfg_.nativeCap;
+        auto add = [&](const Hit& h, const detail::Basis& b, double qhit) {
+          const double weight = qhit < cap ? std::pow(1 - qhit / cap, 2) : 0;
+          if (!(weight > 0))
+            return;
+          // Changing the winding rotates a hit prediction by (z-z0) times the
+          // change in q. Hits far apart in z therefore constrain the winding.
+          // The last column carries this rotation into the same fit as the circle.
+          const double zz = (h.z - z0_) / scaleZ;
+          const double jx[5] = {1, 0, b.c, b.s, zz * (-m.a * b.s + m.b * b.c)};
+          const double jy[5] = {0, 1, b.s, -b.c, zz * (m.a * b.c + m.b * b.s)};
+          const double rx = m.cx + m.a * b.c + m.b * b.s - h.x,
+                       ry = m.cy + m.a * b.s - m.b * b.c - h.y;
+          for (std::size_t i = 0; i < 5; ++i) {
+            rhs[i] -=
+                weight * (jx[i] * (b.wxx * rx + b.wxy * ry) + jy[i] * (b.wxy * rx + b.wyy * ry));
+            for (std::size_t j = i; j < 5; ++j)
+              a[i][j] += weight * (b.wxx * jx[i] * jx[j] + b.wxy * (jx[i] * jy[j] + jy[i] * jx[j]) +
+                                   b.wyy * jy[i] * jy[j]);
+          }
+        };
+        for (const auto& group : groups_) {
+          double best = std::numeric_limits<double>::infinity(), bestQ = best;
+          std::size_t chosen = group.front();
+          detail::Basis chosenBasis;
+          for (auto i : group) {
+            const auto b = (sigma2 == 0 && cfg_.propagateZ)
+                               ? detail::projectedBasis(hits_[i], bases[i], bases[i], m, 0, false)
+                               : bases[i];
+            const double q = detail::residual(hits_[i], b, m),
+                         term = q + ((sigma2 == 0 && cfg_.propagateZ) ? b.logDetRatio : 0);
+            if (term < best) {
+              best = term;
+              bestQ = q;
+              chosen = i;
+              chosenBasis = b;
+            }
+          }
+          if (bestQ < cap) {
+            add(hits_[chosen], chosenBasis, bestQ);
+            ++supported;
+          }
+        }
+        if (cb) {
+          const auto b = (sigma2 == 0 && cfg_.propagateZ)
+                             ? detail::projectedBasis(*calo_, *cb, *cb, m, 0, false)
+                             : *cb;
+          const double q = detail::residual(*calo_, b, m);
+          add(*calo_, b, q);
+        }
+        if (supported < 4)
+          return false;
+        double norm[5], system[5][6]{};
+        for (std::size_t i = 0; i < 5; ++i) {
+          if (!(a[i][i] > 0)) {
+            return false;
+          }
+          norm[i] = std::sqrt(a[i][i]);
+        }
+        for (std::size_t i = 0; i < 5; ++i) {
+          for (std::size_t j = 0; j < 5; ++j)
+            system[i][j] = (i <= j ? a[i][j] : a[j][i]) / (norm[i] * norm[j]);
+          system[i][5] = rhs[i] / norm[i];
+        }
+        for (std::size_t j = 0; j < 5; ++j) {
+          std::size_t pivot = j;
+          for (std::size_t i = j + 1; i < 5; ++i)
+            if (std::abs(system[i][j]) > std::abs(system[pivot][j]))
+              pivot = i;
+          if (!(std::abs(system[pivot][j]) > relativePivotTolerance)) {
+            return false;
+          }
+          if (pivot != j)
+            for (std::size_t k = j; k < 6; ++k)
+              std::swap(system[j][k], system[pivot][k]);
+          const double d = system[j][j];
+          for (std::size_t k = j; k < 6; ++k)
+            system[j][k] /= d;
+          for (std::size_t i = 0; i < 5; ++i)
+            if (i != j) {
+              const double v = system[i][j];
+              for (std::size_t k = j; k < 6; ++k)
+                system[i][k] -= v * system[j][k];
+            }
+        }
+        for (std::size_t i = 0; i < 5; ++i) {
+          delta[i] = system[i][5] / norm[i];
+          if (!std::isfinite(delta[i]))
+            return false;
+        }
+        delta[4] /= scaleZ;
+        const double fraction = std::abs(delta[4]) > trustQ ? trustQ / std::abs(delta[4]) : 1.;
+        for (auto& d : delta)
+          d *= fraction;
+        return true;
+      }
+
+      // Refine the transverse circle and signed winding rate together against the same hits.
+      Model jointRefine(Model model, double extraVariance, double windingStepLimit,
+                        std::size_t iterations) {
+        auto hitBases = prepare(model.q, extraVariance, false);
+        std::optional<detail::Basis> caloBasis;
+        if (calo_)
+          caloBasis = detail::basis(*calo_, model.q, z0_, extraVariance);
+        const double cap = extraVariance > 0 ? cfg_.coarseCap : cfg_.nativeCap;
+        score(model, hitBases, caloBasis ? &*caloBasis : nullptr, cap, false, extraVariance == 0);
+        for (std::size_t iteration = 0; iteration < iterations; ++iteration) {
+          std::array<double, 5> delta{};
+          if (!jointStep(model, hitBases, caloBasis ? &*caloBasis : nullptr, extraVariance,
+                         windingStepLimit, delta))
+            break;
+          bool accepted = false;
+
+          // Try the full step first, then halve it until the helix passes the physical checks and the
+          // fit cost does not increase.
+          for (std::size_t halving = 0; halving < cfg_.maxLineSearch; ++halving) {
+            const double stepScale = std::ldexp(1., -static_cast<int>(halving));
+            Model candidate = model;
+            candidate.cx += stepScale * delta[0];
+            candidate.cy += stepScale * delta[1];
+            candidate.a += stepScale * delta[2];
+            candidate.b += stepScale * delta[3];
+            candidate.q += stepScale * delta[4];
+            candidate.signatureValid = false;
+            if (candidate.q * model.q <= 0 || !detail::inWindingRange(candidate.q, cfg_) ||
+                !detail::loosePhysical(candidate, cfg_))
+              continue;
+            auto trialHitBases = prepare(candidate.q, extraVariance, false);
+            std::optional<detail::Basis> trialCaloBasis;
+            if (calo_)
+              trialCaloBasis = detail::basis(*calo_, candidate.q, z0_, extraVariance);
+            score(candidate, trialHitBases, trialCaloBasis ? &*trialCaloBasis : nullptr, cap, false,
+                  extraVariance == 0);
+            if (candidate.cost <= model.cost) {
+              model = std::move(candidate);
+              hitBases = std::move(trialHitBases);
+              caloBasis = trialCaloBasis;
+              accepted = true;
+              break;
+            }
+          }
+          if (!accepted) {
+            break;
+          }
+          if (std::abs(delta[4]) * span_ < phaseConvergence &&
+              std::hypot(delta[0], delta[1]) + std::hypot(delta[2], delta[3]) < positionConvergence)
+            break;
+        }
+        return model;
+      }
+
+      // For the winding comparison, choose the lowest-cost pulse in each straw and
+      // then test its residual. Its hit ID determines overlap with the competing helix.
+      void attachInlierIds(Model& m, const std::vector<Hit>& input,
+                           const std::vector<std::size_t>& order) {
+        for (std::size_t first = 0; first < order.size();) {
+          const auto straw = input[order[first]].strawId;
+          double best = std::numeric_limits<double>::infinity(), bestQ = best;
+          std::uint64_t id = 0;
+          std::size_t end = first;
+          while (end < order.size() && input[order[end]].strawId == straw) {
+            const auto& h = input[order[end++]];
+            detail::Basis base;
+            base.c = std::cos(m.q * (h.z - m.z0));
+            base.s = std::sin(m.q * (h.z - m.z0));
+            detail::inverse(h, 0, base.wxx, base.wxy, base.wyy);
+            const auto b =
+                cfg_.propagateZ ? detail::projectedBasis(h, base, base, m, 0, false) : base;
+            const double q = detail::residual(h, b, m),
+                         term = q + (cfg_.propagateZ ? b.logDetRatio : 0);
+            if (term < best) {
+              best = term;
+              bestQ = q;
+              id = h.id;
+            }
+          }
+          if (bestQ < cfg_.inlierQ)
+            m.inlierIds.push_back(id);
+          first = end;
+        }
+      }
+
+      // A gap between tracker hits can hide a full turn. Start a second helix near
+      // a multiple of the fitted winding rate and let its circle and winding move.
+      // The caller tests whether it explains the same hits better.
+      std::vector<Model> findAliases(const Model& source) {
+        std::vector<Model> alternatives;
+        const double savedMin = cfg_.qMin, savedMax = cfg_.qMax;
+        cfg_.qMin = cfg_.aliasQMin;
+        cfg_.qMax = cfg_.aliasQMax;
+        // Test harmonic competitors on the SAME whole-cluster likelihood. Core-only
+        // fitting below supplies an initialization, never the comparison population.
+        for (double factor : cfg_.aliasFactors) {
+          const double target = factor * source.q;
+          if (!detail::inWindingRange(target, cfg_))
+            continue;
+          const bool inOldEligibleBand =
+              std::abs(target) >= cfg_.eligibleQMin && std::abs(target) <= cfg_.eligibleQMax;
+          if (inOldEligibleBand && !cfg_.auditInBandAliases)
+            continue;
+          Model best;
+          best.cost = std::numeric_limits<double>::infinity();
+          const double sigma = cfg_.aliasSigma;
+          for (double shift : {-cfg_.aliasOffsetFraction, 0., cfg_.aliasOffsetFraction}) {
+            // Refinement can keep its starting point if no step improves the fit.
+            // Apply the alias limits to each offset as well as the harmonic itself.
+            const double q = target * (1 + shift);
+            if (!detail::inWindingRange(q, cfg_))
+              continue;
+            auto bases = prepare(q, sigma * sigma);
+            std::optional<detail::Basis> cb;
+            if (calo_)
+              cb = detail::basis(*calo_, q, z0_, sigma * sigma);
+            detail::Normal all{}, core{};
+            std::size_t ncore = 0;
+            for (std::size_t i = 0; i < hits_.size(); ++i) {
+              detail::add(all, bases[i]);
+              if (std::find(source.inlierIds.begin(), source.inlierIds.end(), hits_[i].id) !=
+                  source.inlierIds.end()) {
+                detail::add(core, bases[i]);
+                ++ncore;
+              }
+            }
+            if (cb) {
+              detail::add(all, *cb);
+              detail::add(core, *cb);
+            }
+            for (int useCore : {0, 1}) {
+              if (useCore && ncore < 4)
+                continue;
+              Model m;
+              m.q = q;
+              m.z0 = z0_;
+              if (!detail::solve(useCore ? core : all, m) || !detail::loosePhysical(m, cfg_))
+                continue;
+              m = jointRefine(m, sigma * sigma, std::abs(target) * cfg_.aliasCoarseStep,
+                              cfg_.aliasCoarseIterations);
+              m = jointRefine(m, 0, std::abs(target) * cfg_.aliasNativeStep,
+                              cfg_.aliasNativeIterations);
+              if (!detail::inWindingRange(m.q, cfg_) || !detail::physical(m, cfg_) ||
+                  m.inliers < cfg_.minInliers)
+                continue;
+              // Inside the pitch range, keep the original if both fits satisfy
+              // the target momentum and impact-parameter cuts.
+              if (inOldEligibleBand && targetCompatible(m))
+                continue;
+              if (m.cost < best.cost)
+                best = std::move(m);
+            }
+          }
+          if (std::isfinite(best.cost))
+            alternatives.push_back(std::move(best));
+        }
+        cfg_.qMin = savedMin;
+        cfg_.qMax = savedMax;
+        return alternatives;
+      }
+
+    public:
+      explicit Seeder(Config const& c) : cfg_(c) {
+        if (c.maxHits < 4 || c.probeHits < 2 || c.frequenciesPerSign < 2 || c.qMin <= 0 ||
+            c.qMax <= c.qMin || c.modeBank < 1 || c.perFrequency < 1)
+          throw cet::exception("BADCONFIG") << "Invalid joint helix search bounds";
+      }
+
+    private:
+      // Refine each bank, then test the best candidates against alternate windings.
+      std::vector<Model> finishSeeds(std::vector<Hit> const& input, std::vector<Model> bank,
+                                     std::vector<Model> challengers, double step) {
+        for (std::size_t level = 0; level < cfg_.refineLevels; ++level) {
+          const double trust = cfg_.trustStepFraction * step;
+          step /= cfg_.refineStepDivisor;
+          const double sigma = cfg_.maxRadius * step * span_ / cfg_.coarseSigmaDivisor;
+          std::vector<Model> nextBank, nextChallenges;
+          nextBank.reserve(cfg_.modeBank + 1);
+          nextChallenges.reserve(cfg_.challengerBank + 1);
+          auto refineOne = [&](const Model& start) {
+            const auto m = jointRefine(start, sigma * sigma, trust, cfg_.irlsIterations);
+            const bool challenge = !inTargetBank(m);
+            auto& destination = challenge ? nextChallenges : nextBank;
+            const auto capacity = challenge ? cfg_.challengerBank : cfg_.modeBank;
+            if (capacity)
+              detail::bankInsert(destination, m, capacity, span_,
+                                 std::max(cfg_.mergeDistance, sigma), cfg_.mergePhase);
+          };
+          for (const auto& start : bank)
+            refineOne(start);
+          for (const auto& start : challengers)
+            refineOne(start);
+          bank = std::move(nextBank);
+          challengers = std::move(nextChallenges);
+        }
+        std::vector<Model> final;
+        auto finalOne = [&](const Model& start) {
+          const auto m =
+              jointRefine(start, 0, std::max(step, minimumWindingStep), cfg_.nativeIterations);
+          if (!detail::physical(m, cfg_) || m.inliers < cfg_.minInliers)
+            return;
+          if (inTargetBank(m))
+            detail::bankInsert(final, m, cfg_.modeBank, span_, cfg_.mergeDistance, cfg_.mergePhase);
+        };
+        for (const auto& start : bank)
+          finalOne(start);
+        for (const auto& start : challengers)
+          finalOne(start);
+        std::vector<std::size_t> order(input.size());
+        for (std::size_t i = 0; i < input.size(); ++i)
+          order[i] = i;
+        std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+          return input[a].strawId < input[b].strawId;
+        });
+        for (auto& m : final)
+          attachInlierIds(m, input, order);
+        if (cfg_.aliasCheck)
+          for (std::size_t i = 0; i < std::min(cfg_.aliasCheckModes, final.size()); ++i) {
+            auto& m = final[i];
+            if (cfg_.bfieldConversion * std::hypot(m.radius(), 1 / m.q) < cfg_.aliasMinMomentum)
+              continue;
+            auto aliases = findAliases(m);
+            for (auto& a : aliases) {
+              attachInlierIds(a, input, order);
+              std::size_t shared = 0;
+              for (auto id : m.inlierIds)
+                if (std::find(a.inlierIds.begin(), a.inlierIds.end(), id) != a.inlierIds.end())
+                  ++shared;
+              // Measure overlap relative to the original seed. Veto it only when
+              // the alternate fit wins by the configured cost margin, shares enough
+              // of its hits, and has at least as many accepted hits itself.
+              const double fraction =
+                  m.inlierIds.empty() ? 0. : double(shared) / m.inlierIds.size();
+              const double delta = m.cost - a.cost;
+              if (fraction >= cfg_.aliasMinSharedFraction && delta > cfg_.aliasMinDeltaCost &&
+                  a.inlierIds.size() >= m.inlierIds.size())
+                m.aliasDominated = true;
+            }
+          }
+        return final;
+      }
+    };
+
+    struct SeedCandidates {
+      std::vector<Model> ordinary, protectedBank;
+    };
+
+    class HelixSearch {
+    public:
+      static SeedCandidates find(Config const& cfg, std::vector<Hit> input,
+                                 std::optional<Hit> calo = std::nullopt,
+                                 bool searchProtected = false, bool auditProtected = true,
+                                 bool requireCalo = false) {
+        double xx, xy, yy;
+        if (calo && !detail::inverse(*calo, 0, xx, xy, yy))
+          calo.reset();
+        const bool enabled = searchProtected && (!requireCalo || calo.has_value());
+
+        Seeder ordinary(cfg), target(cfg);
+        SeedCandidates output;
+        if (!ordinary.prepareHits(input))
+          return output;
+        ordinary.calo_ = calo;
+        target.cfg_.targetKinematicBank = true;
+        target.cfg_.auditInBandAliases = auditProtected;
+        if (enabled) {
+          target.hits_ = ordinary.hits_;
+          target.groups_ = ordinary.groups_;
+          target.calo_ = ordinary.calo_;
+          target.z0_ = ordinary.z0_;
+          target.span_ = ordinary.span_;
+        }
+
+        std::vector<std::array<std::size_t, 4>> quads;
+        std::vector<std::array<std::size_t, 2>> pairs;
+        ordinary.sampleStraws(quads, pairs);
+
+        const double step = (cfg.qMax - cfg.qMin) / (cfg.frequenciesPerSign - 1),
+                     initialSigma = cfg.maxRadius * step * ordinary.span_ / cfg.coarseSigmaDivisor;
+        std::vector<Model> ordinaryBank, ordinaryChallenges, targetBank, targetChallenges;
+        ordinaryBank.reserve(cfg.modeBank + 1);
+        ordinaryChallenges.reserve(cfg.challengerBank + 1);
+        if (enabled) {
+          targetBank.reserve(cfg.modeBank + 1);
+          targetChallenges.reserve(cfg.challengerBank + 1);
+        }
+
+        // Cache the phase increment at each hit so both searches can use the same winding scan.
+        std::vector<std::array<double, 2>> rotations;
+        rotations.reserve(ordinary.hits_.size());
+        for (auto const& h : ordinary.hits_) {
+          rotations.push_back(
+              {std::cos(step * (h.z - ordinary.z0_)), std::sin(step * (h.z - ordinary.z0_))});
+        }
+
+        for (int sign : {-1, 1}) {
+          auto bases = ordinary.prepare(sign * cfg.qMin, initialSigma * initialSigma);
+          std::optional<detail::Basis> cb;
+          if (ordinary.calo_)
+            cb = detail::basis(*ordinary.calo_, sign * cfg.qMin, ordinary.z0_,
+                               initialSigma * initialSigma);
+          const double cc = ordinary.calo_ ? std::cos(step * (ordinary.calo_->z - ordinary.z0_)) : 1.,
+                       cs = ordinary.calo_ ? std::sin(step * (ordinary.calo_->z - ordinary.z0_)) : 0.;
+          for (std::size_t f = 0; f < cfg.frequenciesPerSign; ++f) {
+            const double q = sign * (cfg.qMin + step * f);
+            if (f) {
+              for (std::size_t i = 0; i < bases.size(); ++i) {
+                auto& b = bases[i];
+                const double c = b.c * rotations[i][0] - sign * b.s * rotations[i][1],
+                             ss = sign * b.c * rotations[i][1] + b.s * rotations[i][0];
+                b.c = c;
+                b.s = ss;
+                detail::assemble(ordinary.hits_[i], b);
+              }
+              if (cb) {
+                const double c = cb->c * cc - sign * cb->s * cs,
+                             ss = sign * cb->c * cs + cb->s * cc;
+                cb->c = c;
+                cb->s = ss;
+                detail::assemble(*ordinary.calo_, *cb);
+              }
+            }
+
+            if (f < 32 && !(cfg.trialMask & (1u << f))) continue;
+            // Use the same preliminary score whether or not a protected collection is requested.
+            ordinary.prepareProbe(bases);
+            std::vector<Model> ordinaryShort, targetShort, targetBackground;
+            ordinaryShort.reserve(cfg.perFrequency + 1);
+            if (enabled)
+              for (auto* v : {&targetShort, &targetBackground})
+                v->reserve(cfg.perFrequency + 1);
+
+            auto keepProposal = [&](Model const& m, double cutoff,
+                                    std::vector<Model>& destination) {
+              if (m.cost > cutoff)
+                return;
+              destination.push_back(m);
+              std::sort(destination.begin(), destination.end(),
+                        [](Model const& a, Model const& b) { return a.cost < b.cost; });
+              if (destination.size() > cfg.perFrequency)
+                destination.resize(cfg.perFrequency);
+            };
+
+            // Solve for the circle once. Each bank ranks it against its own surviving proposals.
+            auto propose = [&](detail::Normal const& normal) {
+              Model m;
+              m.q = q;
+              m.z0 = ordinary.z0_;
+              if (!detail::solve(normal, m) || !detail::loosePhysical(m, cfg))
+                return;
+              const auto cutoff = [&](auto const& shortlist) {
+                return shortlist.size() == cfg.perFrequency ? shortlist.back().cost
+                                                            : std::numeric_limits<double>::infinity();
+              };
+              const double ordinaryCut = cutoff(ordinaryShort);
+              if (enabled) {
+                auto& shortlist = target.targetCompatible(m) ? targetShort : targetBackground;
+                const double protectedCut = cutoff(shortlist);
+                // Both banks score the same circle. Stop once neither can keep it.
+                ordinary.score(m, bases, cb ? &*cb : nullptr, cfg.coarseCap, true, false,
+                             std::max(ordinaryCut, protectedCut));
+                keepProposal(m, protectedCut, shortlist);
+              } else {
+                ordinary.score(m, bases, cb ? &*cb : nullptr, cfg.coarseCap, true, false, ordinaryCut);
+              }
+              keepProposal(m, ordinaryCut, ordinaryShort);
+            };
+
+            // Try a whole-cluster fit and the same subset fits in both banks.
+            detail::Normal all{};
+            for (auto const& g : ordinary.groups_) {
+              detail::add(all, bases[g.front()]);
+            }
+            if (cb) {
+              detail::add(all, *cb);
+            }
+            propose(all);
+            for (auto const& subset : quads) {
+              detail::Normal normal{};
+              for (auto i : subset)
+                detail::add(normal, bases[i]);
+              propose(normal);
+            }
+            for (auto const& subset : pairs) {
+              detail::Normal normal{};
+              for (auto i : subset)
+                detail::add(normal, bases[i]);
+              detail::add(normal, *cb);
+              propose(normal);
+            }
+
+            // Recheck shortlisted circles against every sampled straw.
+            auto complete = [&](Seeder& state, std::vector<Model>& shortlist,
+                                std::vector<Model>& bank, std::vector<Model>& challengers) {
+              for (auto& m : shortlist) {
+                const bool challenge = !state.inTargetBank(m);
+                auto& destination = challenge ? challengers : bank;
+                const auto capacity = challenge ? cfg.challengerBank : cfg.modeBank;
+                if (capacity == 0) continue;
+                const double cutoff = destination.size() == capacity
+                                          ? destination.back().cost
+                                          : std::numeric_limits<double>::infinity();
+                if (state.score(m, bases, cb ? &*cb : nullptr, cfg.coarseCap, false, false,
+                                cutoff) <= cutoff)
+                  detail::bankInsert(destination, m, capacity, ordinary.span_, initialSigma,
+                                     cfg.mergePhase);
+              }
+            };
+
+            complete(ordinary, ordinaryShort, ordinaryBank, ordinaryChallenges);
+            if (enabled) {
+              complete(target, targetShort, targetBank, targetChallenges);
+              complete(target, targetBackground, targetBank, targetChallenges);
+            }
+          }
+        }
+
+        // The two searches share the initial circle proposals. Refine their
+        // shortlists separately: the protected search reserves places for seeds
+        // in the target momentum, pitch and impact-parameter ranges.
+        output.ordinary = ordinary.finishSeeds(input, std::move(ordinaryBank),
+                                              std::move(ordinaryChallenges), step);
+        if (enabled)
+          output.protectedBank = target.finishSeeds(input, std::move(targetBank),
+                                                    std::move(targetChallenges), step);
+        return output;
+      }
+    };
+
+  } // namespace jointHelix
+
+} // namespace mu2e
+
+#endif
