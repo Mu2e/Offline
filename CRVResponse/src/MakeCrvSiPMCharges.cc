@@ -157,6 +157,8 @@ void MakeCrvSiPMCharges::FillQueue(const std::vector<std::pair<double,size_t> > 
     std::pair<int,int> pixelId = FindFiberPhotonsPixelId();  //only pixels at fiber
     if(pixelId.first<0 || pixelId.second<0 || pixelId.first>=_nPixelsX || pixelId.second>=_nPixelsY)
       throw cet::exception("MakeCrvSiPMCharges") << "Used pixel outside of SiPM.";
+    int pixelIndex = pixelId.first*_nPixelsY+pixelId.second;
+    if(_pixels.at(pixelIndex)._inactive) continue;
     _scheduledCharges.emplace_back(pixelId, photons[i].first, photons[i].second, false);
   }
 
@@ -175,6 +177,8 @@ void MakeCrvSiPMCharges::FillQueue(const std::vector<std::pair<double,size_t> > 
   for(int i=0; i<numberThermalCharges; i++)
   {
     std::pair<int,int> pixelId = FindThermalNoisePixelId();  //all pixels
+    int pixelIndex = pixelId.first*_nPixelsY+pixelId.second;
+    if(_pixels.at(pixelIndex)._inactive) {i--; continue;}  //repeat the search, because we want to get a thermal rate that is equal to the input fcl parameter
     double time = startTime + timeWindow * _randFlat.fire();
     _scheduledCharges.emplace_back(pixelId, time, 0, true);
   }
