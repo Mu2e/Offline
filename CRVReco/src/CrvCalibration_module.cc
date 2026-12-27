@@ -78,14 +78,17 @@ namespace mu2e
       fhicl::Atom<double>      maxFitDifferencePulseHeight{Name("maxFitDifferencePulseHeight"),
                                  Comment("maximum difference between the TSpectrum peak and the fitted peak (for pulse heights). Indicates fit problems."), 3.0};
       fhicl::Atom<int>         darkCountInitialEvents{Name("darkCountInitialEvents"),
-                                 Comment("number of events to find the time window so that the end regions can be ignored and to find the pulse height / max ADC ratio"),
+                                 Comment("number of events to find the time window so that the end regions can be ignored"),
                                  1000};  //the start and end samples usually show some anomalies depending on the trigger mechanism
-      fhicl::Atom<double>      darkCountCutoff1PE{Name("darkCountCutoff1PE"),
-                                 Comment("fraction of the 1PE height to be used as a 1PE cutoff in the pulse height calibration plot (for dark count rate and cross talk)"),
+      fhicl::Atom<double>      darkCountCutoff1{Name("darkCountCutoff1"),
+                                 Comment("fraction of 1PE used as 1PE cutoff in the pulse height calib histograms (for dark count rate and cross talk)"),
                                  0.65};
-      fhicl::Atom<double>      darkCountCutoff2PE{Name("darkCountCutoff2PE"),
-                                 Comment("multiple of the 1PE height to be used as a 2PE cutoff in the pulse height calibration plot (for dark count rate and cross talk)"),
-                                 1.5};
+      fhicl::Atom<double>      darkCountCutoff2{Name("darkCountCutoff2"),
+                                 Comment("fraction of 1PE used as 1PE cutoff in the max ADC histograms (for dark count rate and cross talk)"),
+                                 0.80};
+      fhicl::Atom<double>      darkCountCutoff3{Name("darkCountCutoff3"),
+                                 Comment("multiple of 1PE used as 2PE cutoff in the pulse height calib hists and max ADC hists (for dark count rate and cross talk)"),
+                                 1.50};
       fhicl::Atom<int>         nSamplesForDarkCountCorrection{Name("nSamplesForDarkCountCorrection"),
                                  Comment("number of samples in a 12-sample digi in which a second dark count could be hidden"), 10};
       fhicl::Atom<int>         nSamplesForCrossTalkCorrection{Name("nSamplesForCrossTalkCorrection"),
@@ -120,7 +123,7 @@ namespace mu2e
     double             _spectrumPeakThreshold;
     double             _maxFitDifferencePulseArea, _maxFitDifferencePulseHeight;
     long               _darkCountInitialEvents;
-    double             _darkCountCutoff1PE, _darkCountCutoff2PE;
+    double             _darkCountCutoff1, _darkCountCutoff2, _darkCountCutoff3;
     int                _nSamplesForDarkCountCorrection;
     int                _nSamplesForCrossTalkCorrection;
     std::string        _tmpDBcalibFileName;
@@ -131,8 +134,8 @@ namespace mu2e
     std::vector<TH1F*> _maxADCHists;
     std::optional<uint16_t> _minTdc, _maxTdc;
     std::optional<uint16_t> _minTdcShortened, _maxTdcShortened;
-    std::vector<float> _ratiosPulseHeightMaxADC_sum;
-    std::vector<int>   _ratiosPulseHeightMaxADC_count;
+    std::vector<double>     _ratiosPulseHeightMaxADC_sum;
+    std::vector<int>        _ratiosPulseHeightMaxADC_count;
     bool               _first{true};
     long               _nEventsInitial{0}, _nEvents{0};
     size_t             _maxWaveformSamples{0};
@@ -177,8 +180,9 @@ namespace mu2e
     _maxFitDifferencePulseArea(conf().maxFitDifferencePulseArea()),
     _maxFitDifferencePulseHeight(conf().maxFitDifferencePulseHeight()),
     _darkCountInitialEvents(conf().darkCountInitialEvents()),
-    _darkCountCutoff1PE(conf().darkCountCutoff1PE()),
-    _darkCountCutoff2PE(conf().darkCountCutoff2PE()),
+    _darkCountCutoff1(conf().darkCountCutoff1()),
+    _darkCountCutoff2(conf().darkCountCutoff2()),
+    _darkCountCutoff3(conf().darkCountCutoff3()),
     _nSamplesForDarkCountCorrection(conf().nSamplesForDarkCountCorrection()),
     _nSamplesForCrossTalkCorrection(conf().nSamplesForCrossTalkCorrection()),
     _tmpDBcalibFileName(conf().tmpDBcalibFileName()),
@@ -299,74 +303,99 @@ namespace mu2e
 
       outputCalibFile<<channel<<","<<pedestal<<","<<calibValue[0]<<","<<calibValue[1]<<std::endl;  //write to DB text file
 
-      //cross talk probability from pulse height calibration plot (cleaner than pulse area plot)
-      //cross talk probability = (number of dark counts with 2PEs or more) / (number of all dark counts)
-      //the 1PE cutoff of 0.65PE was chosen because some of the plots have many entries at low values, but they are not dark counts.
-      //this "noise region" ends at around 0.65PEs, which is still sufficiently far away from the 1PE peak
-      //so that the cut at 0.65PEs doesn't remove a significant number of dark counts.
-      //the 2PE cutoff of 1.5PE was chosen because it is the midpoint between the 1PE and 2PE peaks
-      double darkCounts1PEandMore=0;
-      double darkCounts2PEandMore=0;
-      double crossTalkProb=-1;
-      if(calibValue[0]>0)
-      {
-        TH1F* calibHist=_calibHistsPulseHeight.at(channel);
-        double cutoff1PE = _darkCountCutoff1PE*calibValue[0];
-        double cutoff2PE = _darkCountCutoff2PE*calibValue[0];
-        darkCounts1PEandMore = calibHist->Integral(calibHist->GetXaxis()->FindBin(cutoff1PE),calibHist->GetNbinsX());
-        darkCounts2PEandMore = calibHist->Integral(calibHist->GetXaxis()->FindBin(cutoff2PE),calibHist->GetNbinsX());
-        if(darkCounts1PEandMore>0) crossTalkProb = darkCounts2PEandMore/darkCounts1PEandMore;
-      }
+      //for the dark count rate and cross talk probability, the pulse height calib hists (cleaner than the pulse area calib hists) and the max ADC hists are used
+      //there are several ranges in these histograms
+      // *pulse height calib hists:
+      //    1PE range between darkCountCutoff1 (0.65PE) and darkCountCutoff3 (1.5PE):
+      //        there is too much noise below 0.65PE, but the range below 0.65PE wouldn't contribute much to the 1PE dark counts,
+      //        so that it is a good compromise to make a cut at this point.
+      //        a fraction of the dark counts gets filtered by the reco pulse finder, so that it cannot be used directly for the calculation of the dark count rate.
+      //    >=2PE range above darkCountCutoff3 (1.5PE / midpoint between 1PE and 2PE peaks):
+      //        a *different* fraction of the dark counts gets filtered by the reco pulse finder, so that it cannot be used directly for the calculation
+      //        of the dark count rate and also not for the cross talk probability (which would require that both filter fractions are equal).
+      // *max ADC hists:
+      //    1PE range between darkCountCutoff2 (0.8PE) and darkCountCutoff3 (1.5PE):
+      //        there is too much noise between 0.65PE and 0.8PE for some channels and still a small noise contribution for normal channels.
+      //        no dark counts get filtered, so that it could be used for the calculation of the dark count rate.
+      //        however, the range below 0.8PE contributes too much to the 1PE dark counts, so that it cannot be ignored.
+      //        solution: the full range between 0.65PE and 1.5PE is found by a comparison with the pulse height calib hists where the noise is filtered out.
+      //        --use the range between 0.8PE and 1.5PE to find the filter fraction of the 1PE dark counts in the pulse height calib hists.
+      //        --use this filter fraction to scale the range between 0.65PE and 1.5PE in the pulse height calib hists.
+      //        --this gives the dark count rate for dark counts of 1PE (R_1).
+      //    >=2PE range above darkCountCutoff3 (1.5PE / midpoint between 1PE and 2PE peaks):
+      //        no dark counts get filtered, so that it can be used for the dark rate of dark counts of 2PE and more (R_2).
+      //        the sum of both dark count rates is the total dark count rate (R_t=R_1+R_2).
+      //        the cross talk probability is found by R_2/R_t
+      //it is assumed that only an insignificant fraction of the remaining entries comes from non-dark counts (e.g. cosmics).
 
-      //the dark count rate cannot be determined directly from the pulse height calibration histograms, because it is filled with filtered reco pulses,
-      //where an unknown fraction of dark counts was removed by the reco pulse finder.
-      //the filter factor can be found by comparing the max ADC histograms with the pulse height histograms at a range starting at 1.5PE,
-      //which is almost free from noise in both histograms.
-      //the region below 1.0PE is dominated by noise in some of the max ADC histograms (much more than the pulse height calibration plot) since no filter was applied.
-      //we assume that only an insignificant fraction of the remaining entries comes from non-dark counts (e.g. cosmics).
       double darkCountRate=-1;
+      double crossTalkProb=-1;
+
       if(pedestal>=0 && calibValue[0]>0 && timeWindowShortened>0 && _nEvents>0)
       {
-        double darkCountCutoff1PEMaxADC = _darkCountCutoff1PE;
-        double darkCountCutoff2PEMaxADC = _darkCountCutoff2PE;
+        TH1F *calibHist  = _calibHistsPulseHeight.at(channel);
+        TH1F *maxADChist = _maxADCHists.at(channel);
+
+        //The cutoffs of the pulse height histograms and max ADC histograms are based on the pulse height calibration constant (calibValue[0])
+        //which represents the pulse height of a 1PE pulse.
+        double cutoff1 = _darkCountCutoff1*calibValue[0];
+        double cutoff2 = _darkCountCutoff2*calibValue[0];
+        double cutoff3 = _darkCountCutoff3*calibValue[0];
+
+        //The reco pulse height is usually a little bit higher than the maximum ADC value of a pulse due to the discrete sampling
+        //The average ratio between both values is found here.
+        //This ratio will be used to scale the cutoffs in the max ADC hits
+        //so that the cuts in reco pulse height hits and max ADC hits both correspond to the same number of PEs.
+        double cutoffRatio = 1.0;
         if(_ratiosPulseHeightMaxADC_count.at(channel)>=minNumberOfEntries)
         {
-          //The reco pulse height is usually a little bit higher than the maximum ADC value of a pulse due to the discrete sampling
-          //The average ratio between both values is found here.
-          //This ratio will be used to scale the cutoffs in the max ADC plots so that the cuts in reco pulse height plot and max ADC plot both correspond to 1.5PE.
-          double ratioPulseHeightMaxADC = _ratiosPulseHeightMaxADC_sum.at(channel)/_ratiosPulseHeightMaxADC_count.at(channel);
-          darkCountCutoff1PEMaxADC/=ratioPulseHeightMaxADC;
-          darkCountCutoff2PEMaxADC/=ratioPulseHeightMaxADC;
+          cutoffRatio = _ratiosPulseHeightMaxADC_sum.at(channel)/_ratiosPulseHeightMaxADC_count.at(channel);
         }
         else mf::LogWarning("CrvCalibration") << "Couldn't find the ratio between reco pulse height and ADC peak for channel " << channel << ". "
                                               << "Using a ratio of 1.0 instead." << std::endl;
+        //The maxADC histograms are not pedestal subtracted, so that the pedestal needs to be added to the cutoffs
+        double cutoff1_inMaxADC = pedestal + cutoff1/cutoffRatio;
+        double cutoff2_inMaxADC = pedestal + cutoff2/cutoffRatio;
+        double cutoff3_inMaxADC = pedestal + cutoff3/cutoffRatio;
 
-        TH1F *maxADChist=_maxADCHists.at(channel);
-        double cutoff2PE = pedestal+darkCountCutoff2PEMaxADC*calibValue[0];
-        double darkCounts2PEandMoreMaxADC = maxADChist->Integral(maxADChist->GetXaxis()->FindBin(std::ceil(cutoff2PE)),maxADChist->GetNbinsX());
-        if(darkCounts2PEandMoreMaxADC>=minNumberOfEntries && darkCounts2PEandMore>=minNumberOfEntries)  //require a minimum number of entries to calculate the filter factor
-                                                                                                        //otherwise use the max ADC histogram by itself
+        //Find the dark count rate for dark counts of 1PE
+        double darkCountRate1PE = 0.0;
+        double darkCountsCutoff1 = calibHist->Integral(calibHist->GetXaxis()->FindBin(cutoff1), calibHist->GetXaxis()->FindBin(cutoff3)-1);
+        double darkCountsCutoff2 = calibHist->Integral(calibHist->GetXaxis()->FindBin(cutoff2), calibHist->GetXaxis()->FindBin(cutoff3)-1);
+        double darkCountsCutoff1_inMaxADC = maxADChist->Integral(maxADChist->GetXaxis()->FindBin(std::ceil(cutoff1_inMaxADC)),
+                                                                 maxADChist->GetXaxis()->FindBin(std::ceil(cutoff3_inMaxADC))-1);
+        double darkCountsCutoff2_inMaxADC = maxADChist->Integral(maxADChist->GetXaxis()->FindBin(std::ceil(cutoff2_inMaxADC)),
+                                                                 maxADChist->GetXaxis()->FindBin(std::ceil(cutoff3_inMaxADC))-1);
+
+        if(darkCountsCutoff2>=minNumberOfEntries && darkCountsCutoff2_inMaxADC>=minNumberOfEntries)  //require a minimum number of entries to calculate the filter fraction
+                                                                                                     //otherwise use the max ADC histogram by itself
         {
-          double filterFactor = darkCounts2PEandMore/darkCounts2PEandMoreMaxADC;  //this filter factor contains the adjustment for the shortened time window
-          darkCountRate = (darkCounts1PEandMore/filterFactor)/(_nEvents*timeWindowShortened) * 1.0e6;  //in kHz  //use shortened time window and the
-                                                                                                                 //number of dark counts from the pulse height plots
-                                                                                                                 //adjusted by the inverse filter factor
+          double filterFraction = darkCountsCutoff2/darkCountsCutoff2_inMaxADC;  //this filter fraction contains the adjustment for the shortened time window
+          darkCountRate1PE = (darkCountsCutoff1/filterFraction)/(_nEvents*timeWindowShortened) * 1.0e6;  //in kHz  //use shortened time window and the
+                                                                                                                   //number of dark counts from the pulse height hists
+                                                                                                                   //adjusted by the inverse filter fraction
         }
         else
         {
-          mf::LogWarning("CrvCalibration") << "Couldn't find the dark count filter factor for channel " << channel << ". "
+          mf::LogWarning("CrvCalibration") << "Couldn't find the dark count filter fraction for channel " << channel << ". "
                                            << "Using the max ADC histogram by itself instead." << std::endl;
-          double cutoff1PE = pedestal+darkCountCutoff1PEMaxADC*calibValue[0];
-          double darkCounts1PEandMoreMaxADC = maxADChist->Integral(maxADChist->GetXaxis()->FindBin(std::ceil(cutoff1PE)),maxADChist->GetNbinsX());
-          darkCountRate = darkCounts1PEandMoreMaxADC/(_nEvents*timeWindowShortened) * 1.0e6;  //in kHz  //use shortened time window and the
-                                                                                                        //number of dark counts from the max ADC plots
+          darkCountRate1PE = darkCountsCutoff1_inMaxADC/(_nEvents*timeWindowShortened) * 1.0e6;  //in kHz  //use shortened time window and the
+                                                                                                           //number of dark counts from the max ADC hists
         }
+
+        //Find the dark count rate for dark counts of 2PE and more from the max ADC histograms
+        double darkCountsCutoff3_inMaxADC = maxADChist->Integral(maxADChist->GetXaxis()->FindBin(std::ceil(cutoff3_inMaxADC)), maxADChist->GetNbinsX());
+        double darkCountRate2PEandMore = darkCountsCutoff3_inMaxADC/(_nEvents*timeWindowShortened) * 1.0e6;  //in kHz  //use shortened time window
+
+        //Find total dark count rate and cross talk probability
+        darkCountRate = darkCountRate1PE + darkCountRate2PEandMore;
+        if(darkCountRate>0) crossTalkProb = darkCountRate2PEandMore / darkCountRate;
       }
 
       //correction for dark count rate: single independent dark counts could happen close to each other so that they could happen in one digi.
       if(darkCountRate>0)
       {
-        //only digis with 12 samples are used
+        //assuming only digis with 12 samples are used (otherwise the fcl parameter _nSamplesForDarkCountCorrection needs to be changed)
         //first two samples are pre-trigger samples, which leaves 10 samples (i.e. T=10*12.5ns=125ns) in which a second dark count could be hidden
         //additional dark counts within T=125ns do not trigger a new digi.
         //total time measured: t_total
@@ -470,9 +499,9 @@ namespace mu2e
       _calibHistsPulseArea.at(channelIndex)->Fill(iter->GetPulseBeta()*iter->GetPulseHeight()*TMath::E());
       _calibHistsPulseHeight.at(channelIndex)->Fill(iter->GetPulseHeight());
 
+      //find ratio between reco pulse height and maximum ADC value of the digi
       if(!crvDigiCollection.isValid() || _useNZS) continue;  //didn't find ZS digis and/or the reco pulses were not based on ZS reco pulses
                                                              //cannot find ratio between reco pulse height and max ADC value
-      if(_nEventsInitial>=_darkCountInitialEvents) continue; //use only the initial events to find the ratio
       size_t digiIndex = iter->GetWaveformIndices().at(0);  //use only first digi, since we also use only the first sequence index
       const auto &ADCs = crvDigiCollection->at(digiIndex).GetADCs();
       auto ADCpeak=std::max_element(ADCs.begin(),ADCs.end());  //will be the correct peak most of the time
@@ -498,19 +527,19 @@ namespace mu2e
       if(_nEventsInitial==_darkCountInitialEvents)
       {
         if(!_minTdc || !_maxTdc)
-          throw cet::exception("CRVCALIB")<<"Found no time window for dark count study."<<std::endl;
-        if(_maxTdc<_maxWaveformSamples)
-          throw cet::exception("CRVCALIB")<<"The end TDC was found to have a lower value than the number of waveform samples."<<std::endl;
-        _minTdcShortened=*_minTdc+_maxWaveformSamples;
-        _maxTdcShortened=*_maxTdc-_maxWaveformSamples;
-        if(_minTdcShortened>_maxTdcShortened)
-          throw cet::exception("CRVCALIB")<<"Shortened time window for dark count study is <0."<<std::endl;
+          mf::LogError("CrvCalibration")<<"Found no time window for dark count study. Cannot calculate dark count rate and cross talk probability."<<std::endl;
+        else if(*_minTdc+2*_maxWaveformSamples>*_maxTdc)
+          mf::LogError("CrvCalibration")<<"The time window for the dark count study is too short."<<std::endl;
+        else
+        {
+          _minTdcShortened=*_minTdc+_maxWaveformSamples;
+          _maxTdcShortened=*_maxTdc-_maxWaveformSamples;
+        }
       }
     }
     else
     {
-      if(!_minTdcShortened || !_maxTdcShortened)
-        throw cet::exception("CRVCALIB")<<"Found no time window for dark count study."<<std::endl;
+      if(!_minTdcShortened || !_maxTdcShortened) return; //no time window for dark count study
 
       ++_nEvents;
       for(auto iter=crvDigiCollection->begin(); iter!=crvDigiCollection->end(); ++iter)
