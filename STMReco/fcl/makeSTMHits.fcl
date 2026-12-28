@@ -19,13 +19,13 @@ physics: {
                     stmPHDigisMapTag  : "makeSTMDigis:phHPGe"
                     samplingFrequency : 300.0  // MHz
                     mCalibConstant    : 0.374  // Kev / ADC
-                    cCalibConstant    : 1.63   // KeV
+                    cCalibConstant    : -1.63   // KeV
     }
     stmHitsLaBr : { module_type : MakeSTMHits
                     stmPHDigisMapTag  : "makeSTMDigis:phLaBr"
                     samplingFrequency : 300.0  // MHz
                     mCalibConstant    : 0.358  // KeV / ADC
-                    cCalibConstant    : 6.097  // KeV
+                    cCalibConstant    : -6.097  // KeV
     }
   }
   filters : {
