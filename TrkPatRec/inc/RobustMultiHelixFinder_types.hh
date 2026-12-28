@@ -27,8 +27,9 @@ namespace mu2e {
         const ComboHitCollection* chcol_;
 
         Int_t   iev_;
-        Int_t   Nch_,chNhit_[kMaxHits],chPdg_[kMaxHits],chCrCode_[kMaxHits],chSimId_[kMaxHits],chUId_[kMaxHits];
+        Int_t   Nch_,chSel_[kMaxHits],chNhit_[kMaxHits],chPdg_[kMaxHits],chCrCode_[kMaxHits],chSimId_[kMaxHits],chUId_[kMaxHits];
         Float_t chTime_[kMaxHits],chPhi_[kMaxHits],chRad_[kMaxHits],chX_[kMaxHits],chY_[kMaxHits],chZ_[kMaxHits];
+        Float_t chMomX_[kMaxHits],chMomY_[kMaxHits],chMomZ_[kMaxHits],chEdep_[kMaxHits];
         Float_t chTerr_[kMaxHits],chWerr_[kMaxHits],chWDX_[kMaxHits],chWDY_[kMaxHits];
 
         Int_t   Nhel_,helhel_[128],helnhi_[128];

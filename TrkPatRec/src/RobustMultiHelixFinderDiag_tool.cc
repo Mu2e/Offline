@@ -74,6 +74,7 @@ namespace mu2e {
   {
     trkdiag_->Branch("iev",       &data_->iev_,       "iev/I");
     trkdiag_->Branch("Nch",       &data_->Nch_,       "Nch/I");
+    trkdiag_->Branch("chSel",     &data_->chSel_,     "chSel[Nch]/I");
     trkdiag_->Branch("chNhit",    &data_->chNhit_,    "chNhit[Nch]/I");
     trkdiag_->Branch("chPdg",     &data_->chPdg_,     "chPdg[Nch]/I");
     trkdiag_->Branch("chCrCode",  &data_->chCrCode_,  "chCrCode[Nch]/I");
@@ -84,11 +85,18 @@ namespace mu2e {
     trkdiag_->Branch("chX",       &data_->chX_,       "chX[Nch]/F");
     trkdiag_->Branch("chY",       &data_->chY_,       "chY[Nch]/F");
     trkdiag_->Branch("chZ",       &data_->chZ_,       "chZ[Nch]/F");
+    trkdiag_->Branch("chMomX",    &data_->chMomX_,    "chMomX[Nch]/F");
+    trkdiag_->Branch("chMomY",    &data_->chMomY_,    "chMomY[Nch]/F");
+    trkdiag_->Branch("chMomZ",    &data_->chMomZ_,    "chMomZ[Nch]/F");
+    trkdiag_->Branch("chEdep",    &data_->chEdep_,    "chEdep[Nch]/F");
     trkdiag_->Branch("chUId",     &data_->chUId_,     "chUId[Nch]/I");
     trkdiag_->Branch("chTerr",    &data_->chTerr_,    "chTerr[Nch]/F");
     trkdiag_->Branch("chWerr",    &data_->chWerr_,    "chWerr[Nch]/F");
     trkdiag_->Branch("chWDX",     &data_->chWDX_,     "chWDX[Nch]/F");
     trkdiag_->Branch("chWDY",     &data_->chWDY_,     "chWDY[Nch]/F");
+
+
+
     trkdiag_->Branch("chStrawId", &data_->chStrawId_);
     trkdiag_->Branch("Nhel",      &data_->Nhel_,      "Nhel/I");
     trkdiag_->Branch("helhel",    &data_->helhel_,    "helhel[Nhel]/I");
@@ -123,6 +131,9 @@ namespace mu2e {
               data_->chPdg_[ich]    = spp->pdgId();
               data_->chCrCode_[ich] = spp->creationCode();
               data_->chSimId_[ich]  = spp->id().asInt();
+              data_->chMomX_[ich]   = mcdigi.earlyStrawGasStep()->momentum().x();
+              data_->chMomY_[ich]   = mcdigi.earlyStrawGasStep()->momentum().y();
+              data_->chMomZ_[ich]   = mcdigi.earlyStrawGasStep()->momentum().z();
           }
       }
 

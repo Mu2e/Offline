@@ -4,7 +4,6 @@ cet_make_library(INTERFACE INSTALLED_PATH_BASE Offline
       inc/GNNHelixFinderCore.hh
       inc/RobustHelixFinder_types.hh
       inc/RobustMultiHelixFinder_types.hh
-      inc/TimeAndPhiClusterFinder_types.hh
       inc/TrkHitFilter.hh
     LIBRARIES INTERFACE
 )
@@ -59,14 +58,6 @@ cet_build_plugin(RobustMultiHelixFinder art::module
       Offline::TrkReco
 )
 
-cet_build_plugin(TimeAndPhiClusterFinder art::module
-    REG_SOURCE src/TimeAndPhiClusterFinder_module.cc
-    LIBRARIES REG
-      Offline::TrkPatRec
-      Offline::Mu2eUtilities
-      Offline::RecoDataProducts
-)
-
 cet_build_plugin(TimeClusterFinder art::module
     REG_SOURCE src/TimeClusterFinder_module.cc
     LIBRARIES REG
@@ -93,15 +84,6 @@ cet_build_plugin(RobustMultiHelixFinderDiag art::tool
       Offline::TrkReco
 )
 
-cet_build_plugin(TimeAndPhiClusterFinderDiag art::tool
-    REG_SOURCE src/TimeAndPhiClusterFinderDiag_tool.cc
-    LIBRARIES REG
-      Offline::TrkPatRec
-      Offline::GeometryService
-      Offline::MCDataProducts
-      Offline::Mu2eUtilities
-      Offline::RecoDataProducts
-)
 
 install(DIRECTORY data DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/Offline/TrkPatRec)
 
