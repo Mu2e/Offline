@@ -29,8 +29,10 @@ BEGIN_PROLOG
     {
       module_type               : CrvCalibration
       crvRecoPulsesModuleLabel  : "CrvRecoPulses"
+      crvDigiModuleLabel        : "CrvDigi"
       useNZS                    : false
-      tmpDBfileName             : "calibration.txt"
+      tmpDBcalibFileName        : "calibration.txt"
+      tmpDBinfoFileName         : "info.txt"
     }
 
     CrvDQMcollector:
