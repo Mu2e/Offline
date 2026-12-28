@@ -267,7 +267,7 @@ void art::CaloHitsFromDTCEvents::analyze_calorimeter_(
 
     if (data_type_ == 0){
 
-      auto hits = cc.GetCalorimeterHitsForTrigger(iROC);
+      auto hits = cc.GetCalorimeterHitData(iROC);
       if (hits == nullptr) {
         mf::LogError("CaloHitsFromDTCEvents") << "Error retrieving Calorimeter data from block "
                                                   << iROC << "! Aborting processing of this block!";
@@ -279,7 +279,7 @@ void art::CaloHitsFromDTCEvents::analyze_calorimeter_(
       for (size_t hitIdx = 0; hitIdx < hits->size(); hitIdx++) {
 
         mu2e::CalorimeterDataDecoder::CalorimeterHitDataPacket& thisHitPacket = hits->at(hitIdx).first;
-        uint16_t thisHitPeak = hits->at(hitIdx).second;
+        std::vector<uint16_t> const& thisHitWaveform = hits->at(hitIdx).second;
 
         // Check if hit was decoded correctly
         auto errorCode = caloDAQUtil_.isHitGood(hits->at(hitIdx));
@@ -325,7 +325,7 @@ void art::CaloHitsFromDTCEvents::analyze_calorimeter_(
         // and unconnected raw channels map to an out-of-range offline id.
         double adc2MeV = calCalib.ADC2MeV(SiPMID);
         double timeOffset = calCalib.timeoffset(SiPMID);
-        float eDep = thisHitPeak * adc2MeV;
+        float eDep = (thisHitWaveform.at(peakIndex) - caloDAQUtil_.pedestal(thisHitWaveform, peakIndex)) * adc2MeV;
         float time = (thisHitPacket.Time + peakIndex) * mu2e::CaloConst::_digitizationPeriod - timeOffset; // packet Time is in clock ticks
 
         bool isCaphri = offlineId.crystal().isCaphri();
@@ -347,7 +347,7 @@ void art::CaloHitsFromDTCEvents::analyze_calorimeter_(
 
     } else if (data_type_ == 1){
 
-      auto hits = cc.GetCalorimeterHitTestForTrigger(iROC);
+      auto hits = cc.GetCalorimeterHitTestData(iROC);
       if (hits == nullptr) {
         mf::LogError("CaloHitsFromDTCEvents") << "Error retrieving Calorimeter data from block "
                                                   << iROC << "! Aborting processing of this block!";
@@ -359,7 +359,7 @@ void art::CaloHitsFromDTCEvents::analyze_calorimeter_(
       for (size_t hitIdx = 0; hitIdx < hits->size(); hitIdx++) {
 
         mu2e::CalorimeterDataDecoder::CalorimeterHitTestDataPacket& thisHitPacket = hits->at(hitIdx).first;
-        uint16_t thisHitPeak = hits->at(hitIdx).second;
+        std::vector<uint16_t> const& thisHitWaveform = hits->at(hitIdx).second;
 
         // Check if hit was decoded correctly
         auto errorCode = caloDAQUtil_.isHitGood(hits->at(hitIdx));
@@ -405,7 +405,7 @@ void art::CaloHitsFromDTCEvents::analyze_calorimeter_(
         // and unconnected raw channels map to an out-of-range offline id.
         double adc2MeV = calCalib.ADC2MeV(SiPMID);
         double timeOffset = calCalib.timeoffset(SiPMID);
-        float eDep = thisHitPeak * adc2MeV;
+        float eDep = (thisHitWaveform.at(peakIndex) - caloDAQUtil_.pedestal(thisHitWaveform, peakIndex)) * adc2MeV;
         float time = (thisHitPacket.Time + peakIndex) * mu2e::CaloConst::_digitizationPeriod - timeOffset; // packet Time is in clock ticks
 
         bool isCaphri = offlineId.crystal().isCaphri();

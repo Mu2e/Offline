@@ -4,10 +4,17 @@
 #include <artdaq-core/Data/Fragment.hh>
 
 #include "Offline/DAQ/inc/CaloDAQUtilities.hh"
+#include <algorithm>
 #include <iostream>
+#include <numeric>
 
 namespace mu2e {
 CaloDAQUtilities::CaloDAQUtilities(std::string ModuleName) : moduleName_(ModuleName) {}
+
+double CaloDAQUtilities::pedestal(std::vector<uint16_t> const& waveform, size_t peakIndex) const {
+  size_t const nSamples = peakIndex > 3 ? 4 : std::max<size_t>(peakIndex, 2) - 1;
+  return std::accumulate(waveform.begin(), waveform.begin() + nSamples, 0.) / nSamples;
+}
 
 void CaloDAQUtilities::printCaloFragmentInfo(CalorimeterDataDecoder const& cc) {
   std::cout << std::endl;

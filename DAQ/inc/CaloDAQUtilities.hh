@@ -130,6 +130,10 @@ public:
     return CaloHitError::Good;
   }
 
+  // Pedestal from the first samples of the waveform, as in CaloHitMakerFast.
+  // The Baseline field of the hit packet is not filled by the front end.
+  double pedestal(std::vector<uint16_t> const& waveform, size_t peakIndex) const;
+
   void printCaloFragmentInfo(CalorimeterDataDecoder const& Frag);
 
   void printCaloFragmentHeader(std::shared_ptr<DTCLib::DTC_DataHeaderPacket> Header);
