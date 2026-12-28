@@ -1,0 +1,47 @@
+#
+# TrkGNN: GNN track finding (GNNTrackFinder) feeding KinKal
+#
+#include "Offline/TrkReco/fcl/prolog.fcl"
+#include "Offline/TrkPatRec/fcl/prolog.fcl"
+BEGIN_PROLOG
+TrkGNN : {
+  producers : {
+    GNNTrackFinder : {
+      module_type        : GNNTrackFinder
+      ComboHitCollection : "makePH"
+      # model h32s4_v1: hidden 32, 4 steps, trained on 200k CeMLeadingLogMix1BB MDC2025be events, 15 epochs (2026-11-30)
+      # (v0, GNNTrackFinder_h32s4_v0.onnx: same architecture, 30k events, 10 epochs)
+      ModelFile          : "Offline/TrkGNN/data/GNNTrackFinder_h32s4_v1.onnx"
+      # graph definition: must match the graphs the model was trained on (graphs/v1, phimax from file 0)
+      MaxDeltaPlane      : 14
+      MaxTimePull        : 3.0
+      MaxDeltaT          : 80.0
+      MaxDeltaPhi        : [ 1.8226, 1.6022, 1.2395, 1.2733, 2.4650, 2.4650, 2.3091, 2.6210, 2.2896, 2.1753, 2.4455, 2.6762, 1.5242, 1.7684, 1.7684 ]
+      # working point from grouping_scan.py on 2 validation files (12k CEs): 0.47% CEs without a candidate,
+      # 0.0008 fakes/event (v0 working point was MinHitProb 0.7, MinEdgeScore 0.9, MinHits 10)
+      MinHitProb         : 0.5
+      MinEdgeScore       : 0.9
+      MinHits            : 8
+      MinStrawHits       : 10
+      Helicities         : [ 1 ]     # downstream e-; routing by helicity to other fits comes later (option 3)
+      UnwrapPhiZ         : true
+      HelixFitter        : { @table::TrkReco.RobustHelixFit }
+      T0Calculator       : { @table::TrkPatRec.TimeCalculator }
+      diagLevel          : 0
+      # calo model only (ONNX with 4 inputs); ignored by a hit-only model. Windows must match build_graphs.py
+      CaloClusterCollection : "CaloClusterMaker"
+      CaloWindow         : { DtOffset : -3.1  DtIntercept : 4.4  DtSlope : 5.4  MinDtResidual : -15.0  MaxDtResidual : 20.0
+                             MaxDeltaPhi : 1.6  MaxDeltaXY : 700.0  MinEnergy : 0.0 }
+      MinCaloEdgeScore   : 0.5
+      MinCaloScoreSum    : 3.0
+    }
+  }
+}
+# calo model h32s4_calo_v1: IGNCalo (CaloClusters as a second node type), same architecture/events/epochs as
+# h32s4_v1 (graphs_calo/v1: hit graphs identical to graphs/v1), trained with --calo 2026-12-05.
+# Val (seq 80): hc_target_eff 0.997, hc_purity 0.918, cl_ce_eff 0.975, cl_fake 0.007; hit metrics as v1
+TrkGNN.producers.GNNTrackFinderCalo : {
+  @table::TrkGNN.producers.GNNTrackFinder
+  ModelFile          : "Offline/TrkGNN/data/GNNTrackFinder_h32s4_calo_v1.onnx"
+}
+END_PROLOG
