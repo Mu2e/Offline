@@ -97,7 +97,8 @@ CosmicReco : { @table::CosmicReco
       MaxWireDistPull : 3
       SkipFlatLines : true
       minPeak : 5
-      MaxPairs : 500
+      MaxPairs : 2000
+      MaxLines : 3  # with pileup, the longest line in the window is often not the muon
    }
 
    CosmicDriftFit : {
