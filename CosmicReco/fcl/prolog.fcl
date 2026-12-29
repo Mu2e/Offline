@@ -72,6 +72,34 @@ CosmicReco : { @table::CosmicReco
       MaxPairs : 500
    }
 
+   # A cosmic muon that crosses the tracker just before a track it made: the hits before each track, and a line in them.
+   # Run both after the track fits and flagPH.
+   PreTrackTimeCluster : {
+      module_type : PreTrackTimeCluster
+      ComboHitCollection : "flagPH"
+      KalSeedCollections : [ "KKDe" ]
+      MinTimeBefore : 30
+      MaxTimeBefore : 150
+      MinNHits : 4
+      MinMomentum : 80
+      HitBackgroundBits : ["Background","Noisy","Dead"]
+   }
+
+   PreTrackLineFinder : {
+      module_type : LineFinder
+      ComboHitCollection : "flagPH"
+      TimeClusterCollection : "PreTrackTimeCluster"
+      NSteps: 0
+      NTSteps: 0
+      StepSize : 0.5
+      t0offset : 0
+      maxDOCA : 10
+      MaxWireDistPull : 3
+      SkipFlatLines : true
+      minPeak : 5
+      MaxPairs : 500
+   }
+
    CosmicDriftFit : {
       module_type : CosmicDriftFit
       ComboHitCollection : "makeSH"
@@ -220,6 +248,8 @@ CosmicReco : { @table::CosmicReco
       CosmicTrackFinderLoose   : { @table::CosmicReco.CosmicTrackFinderLoose}
       CosmicTrackFinderTimeFit : { @table::CosmicReco.CosmicTrackFinderTimeFit}
       LineFinder               : { @table::CosmicReco.LineFinder}
+      PreTrackTimeCluster      : { @table::CosmicReco.PreTrackTimeCluster}
+      PreTrackLineFinder       : { @table::CosmicReco.PreTrackLineFinder}
       CosmicDriftFit           : { @table::CosmicReco.CosmicDriftFit}
    }
    analyzers : {
