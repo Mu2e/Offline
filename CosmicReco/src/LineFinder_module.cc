@@ -54,6 +54,7 @@
 #include <float.h>
 #include <vector>
 #include <map>
+#include <cmath>
 #include <algorithm>
 
 namespace mu2e{
@@ -74,6 +75,7 @@ namespace mu2e{
         fhicl::Atom<unsigned> maxLines{Name("MaxLines"), Comment("Max lines per time cluster, each found after removing the previous lines' hits"), 1};
         fhicl::Atom<float> maxWireDistPull{Name("MaxWireDistPull"), Comment("Max |line - hit position along the wire| / wireRes for a hit to count; <= 0: no cut"), 0.};
         fhicl::Atom<bool> skipFlatLines{Name("SkipFlatLines"), Comment("Skip candidate lines parallel to the planes (dz = 0), which KKLine cannot fit"), false};
+        fhicl::Atom<float> maxT0Spread{Name("MaxT0Spread"), Comment("Drop a line if the rms of its hits' t0 (hit time less drift, propagation and flight along the line) is above this (ns); <= 0: no cut"), 0.};
         fhicl::Atom<art::InputTag> chToken{Name("ComboHitCollection"),Comment("tag for straw hit collection")};
         fhicl::Atom<art::InputTag> tcToken{Name("TimeClusterCollection"),Comment("tag for time cluster collection")};
         fhicl::Atom<art::InputTag> ccToken{Name("CaloClusterCollection"),Comment("tag for calo cluster collection"), ""};
@@ -100,6 +102,7 @@ namespace mu2e{
       unsigned _maxLines;
       float _maxWireDistPull;
       bool _skipFlatLines;
+      float _maxT0Spread;
       art::InputTag  _chToken;
       art::InputTag  _tcToken;
       art::InputTag  _ccToken;
@@ -110,9 +113,9 @@ namespace mu2e{
       art::Handle<CaloClusterCollection> _cccolH;
       const Calorimeter* _calorimeter;
 
-      // fills used with the entries of shiv on the line
+      // fills used with the entries of shiv on the line, and t0Spread with the rms of the t0 of the line's hits
       int findLine(const ComboHitCollection& shC, std::vector<StrawHitIndex> const& shiv, art::Event const& event, CosmicTrackSeed& tseed,
-                   std::vector<StrawHitIndex>& used);
+                   std::vector<StrawHitIndex>& used, double& t0Spread);
       void addClusterToSeed(CosmicTrackSeed& tseed);
       // whether the line's position along the wire (dist) agrees with the hit's, if MaxWireDistPull is set
       bool onWire(const ComboHit& hit, double dist) const {
@@ -134,6 +137,7 @@ namespace mu2e{
         _maxLines (conf().maxLines()),
         _maxWireDistPull (conf().maxWireDistPull()),
         _skipFlatLines (conf().skipFlatLines()),
+        _maxT0Spread (conf().maxT0Spread()),
         _chToken (conf().chToken()),
         _tcToken (conf().tcToken()),
         _ccToken (conf().ccToken()),
@@ -194,7 +198,8 @@ void LineFinder::produce(art::Event& event ) {
       tseed._track.converged = true;
 
       std::vector<StrawHitIndex> used;
-      int seedSize = findLine(chc, shiv, event, tseed, used);
+      double t0Spread = 0.;
+      int seedSize = findLine(chc, shiv, event, tseed, used, t0Spread);
       if (_diag > 1)
         std::cout << "[LineFinder::" << __func__ <<"] Line " << iline << " seed N(hits) = " << seedSize
                   << " of " << shiv.size() << std::endl;
@@ -207,6 +212,7 @@ void LineFinder::produce(art::Event& event ) {
                   << " " << tseed._track.FitParams.B0
                   << " " << tseed._track.FitParams.A1
                   << " " << tseed._track.FitParams.B1
+                  << " t0 spread " << t0Spread
                   << std::endl;
       if(_addCaloClusters) addClusterToSeed(tseed);
       tseed._status.merge(TrkFitFlag::Straight);
@@ -214,7 +220,7 @@ void LineFinder::produce(art::Event& event ) {
       tseed._status.merge(TrkFitFlag::helixOK);
       tseed._status.merge(TrkFitFlag::helixConverged);
       tseed._track.MinuitParams.cov = std::vector<double>(15, 0);
-      seed_col->push_back(tseed);
+      if (_maxT0Spread <= 0. || t0Spread < _maxT0Spread) seed_col->push_back(tseed);
 
       // remove this line's hits before the next search
       std::sort(used.begin(), used.end());
@@ -228,7 +234,7 @@ void LineFinder::produce(art::Event& event ) {
 }
 
 int LineFinder::findLine(const ComboHitCollection& shC, std::vector<StrawHitIndex> const& shiv, art::Event const& event, CosmicTrackSeed& tseed,
-                         std::vector<StrawHitIndex>& used){
+                         std::vector<StrawHitIndex>& used, double& t0Spread){
 
   //mu2e::GeomHandle<mu2e::Tracker> th;
   auto tracker = _alignedTracker_h.getPtr(event.id());//th.get();
@@ -309,6 +315,7 @@ int LineFinder::findLine(const ComboHitCollection& shC, std::vector<StrawHitInde
   }
 
   double avg_t0 = 0;
+  std::vector<double> hit_t0s;
   int good_hits = 0;
   for (size_t k=0;k<shiv.size();k++){
     size_t kloc = shiv[k];
@@ -322,6 +329,7 @@ int LineFinder::findLine(const ComboHitCollection& shC, std::vector<StrawHitInde
       double traj_time = ((pca.point2() - seedInt).dot(seedDir.unit()))/299.9;
       double hit_t0 = shC[kloc].time() - shC[kloc].driftTime() - shC[kloc].propTime() - traj_time;
       avg_t0 += hit_t0;
+      hit_t0s.push_back(hit_t0);
       good_hits++;
       ComboHit combohit;
       combohit.init(shC[kloc],kloc);
@@ -329,6 +337,9 @@ int LineFinder::findLine(const ComboHitCollection& shC, std::vector<StrawHitInde
     }
   }
   avg_t0 /= good_hits;
+  double sum2 = 0;
+  for (double hit_t0 : hit_t0s) sum2 += (hit_t0 - avg_t0)*(hit_t0 - avg_t0);
+  t0Spread = std::sqrt(sum2/good_hits);
 
   tseed._t0._t0 = avg_t0-_t0offset;
 
