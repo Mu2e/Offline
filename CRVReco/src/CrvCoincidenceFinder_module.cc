@@ -823,6 +823,22 @@ namespace mu2e
       }
     }
 
+    //The hits of each layer get ordered by time, so that the searches below try only hits
+    //which are within the (largest) time window of the hit in the first layer.
+    //checkCombination would reject all other combinations, but their number increases with
+    //the 4th power of the number of hits for a 4/4 coincidence (hours for events with high pileup).
+    for(auto &layerHits : hitsLayers)
+    {
+      std::sort(layerHits.begin(),layerHits.end(),[](const CrvHit &a, const CrvHit &b){return a._time < b._time;});
+    }
+    const double maxTimeDifference = std::max_element(hits.begin(),hits.end(),
+                                     [](const CrvHit &a, const CrvHit &b){return a._maxTimeDifference < b._maxTimeDifference;})->_maxTimeDifference;
+    auto firstInTime = [maxTimeDifference](std::vector<CrvHit> &layerHits, double time)
+                       {return std::partition_point(layerHits.begin(),layerHits.end(),
+                               [maxTimeDifference,time](const CrvHit &hit){return time-hit._time>maxTimeDifference;});};
+    auto inTime = [maxTimeDifference](const std::vector<CrvHit> &layerHits, std::vector<CrvHit>::const_iterator iter, double time)
+                  {return iter!=layerHits.end() && iter->_time-time<=maxTimeDifference;};
+
     //***************************************************
     //find coincidences using 2/4 coincidence requirement
     if(minCoincidenceLayers==2)
@@ -840,7 +856,7 @@ namespace mu2e
         //it will loop only, if both layers have hits
         //loops will exit, if all three hits require a 3/4 or 4/4 coincidence
         for(layer1Iter=layer1Hits.begin(); layer1Iter!=layer1Hits.end(); ++layer1Iter)
-        for(layer2Iter=layer2Hits.begin(); layer2Iter!=layer2Hits.end(); ++layer2Iter)
+        for(layer2Iter=firstInTime(layer2Hits,layer1Iter->_time); inTime(layer2Hits,layer2Iter,layer1Iter->_time); ++layer2Iter)
         {
           if(layer1Iter->_coincidenceLayers>2 && layer2Iter->_coincidenceLayers>2) continue; //all hits require at least a 3/4 coincidence
 
@@ -876,8 +892,8 @@ namespace mu2e
         //it will loop only, if all 3 layers have hits
         //loops will exit, if all three hits require a 4/4 coincidence
         for(layer1Iter=layer1Hits.begin(); layer1Iter!=layer1Hits.end(); ++layer1Iter)
-        for(layer2Iter=layer2Hits.begin(); layer2Iter!=layer2Hits.end(); ++layer2Iter)
-        for(layer3Iter=layer3Hits.begin(); layer3Iter!=layer3Hits.end(); ++layer3Iter)
+        for(layer2Iter=firstInTime(layer2Hits,layer1Iter->_time); inTime(layer2Hits,layer2Iter,layer1Iter->_time); ++layer2Iter)
+        for(layer3Iter=firstInTime(layer3Hits,layer1Iter->_time); inTime(layer3Hits,layer3Iter,layer1Iter->_time); ++layer3Iter)
         {
           if(layer1Iter->_coincidenceLayers>3 && layer2Iter->_coincidenceLayers>3 && layer3Iter->_coincidenceLayers>3) continue; //all hits require at 4/4 coincidence
 
@@ -912,9 +928,9 @@ namespace mu2e
 
       //it will loop only, if all 4 layers have hits
       for(layer0Iter=layer0Hits.begin(); layer0Iter!=layer0Hits.end(); ++layer0Iter)
-      for(layer1Iter=layer1Hits.begin(); layer1Iter!=layer1Hits.end(); ++layer1Iter)
-      for(layer2Iter=layer2Hits.begin(); layer2Iter!=layer2Hits.end(); ++layer2Iter)
-      for(layer3Iter=layer3Hits.begin(); layer3Iter!=layer3Hits.end(); ++layer3Iter)
+      for(layer1Iter=firstInTime(layer1Hits,layer0Iter->_time); inTime(layer1Hits,layer1Iter,layer0Iter->_time); ++layer1Iter)
+      for(layer2Iter=firstInTime(layer2Hits,layer0Iter->_time); inTime(layer2Hits,layer2Iter,layer0Iter->_time); ++layer2Iter)
+      for(layer3Iter=firstInTime(layer3Hits,layer0Iter->_time); inTime(layer3Hits,layer3Iter,layer0Iter->_time); ++layer3Iter)
       {
         //add all 4 hits into one array
         layerIterators[0]=layer0Iter;
