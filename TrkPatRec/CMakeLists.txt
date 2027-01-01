@@ -1,11 +1,28 @@
 cet_make_library(INTERFACE INSTALLED_PATH_BASE Offline
     SOURCE
       #inc/KalFinalFit_types.hh
+      inc/GNNHelixFinderCore.hh
       inc/RobustHelixFinder_types.hh
       inc/RobustMultiHelixFinder_types.hh
       inc/TimeAndPhiClusterFinder_types.hh
       inc/TrkHitFilter.hh
     LIBRARIES INTERFACE
+)
+
+cet_build_plugin(GNNHelixFinder art::module
+    REG_SOURCE src/GNNHelixFinder_module.cc
+    LIBRARIES REG
+      Offline::TrkPatRec
+      Offline::ConfigTools
+      Offline::Mu2eUtilities
+      Offline::RecoDataProducts
+)
+
+cet_build_plugin(MergeTimeClusters art::module
+    REG_SOURCE src/MergeTimeClusters_module.cc
+    LIBRARIES REG
+      Offline::TrkPatRec
+      Offline::RecoDataProducts
 )
 
 cet_build_plugin(RobustHelixFinder art::module

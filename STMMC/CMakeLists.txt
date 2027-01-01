@@ -105,6 +105,14 @@ cet_build_plugin(VirtualDetectorTree art::module
       Offline::MCDataProducts
 )
 
+cet_build_plugin(VirtualDetectorPlots art::module
+    REG_SOURCE src/VirtualDetectorPlots_module.cc
+    LIBRARIES REG
+      art_root_io::TFileService_service
+      Offline::GlobalConstantsService
+      Offline::MCDataProducts
+)
+
 cet_build_plugin(VDResamplerConfigure art::module
     REG_SOURCE src/VDResamplerConfigure_module.cc
     LIBRARIES REG

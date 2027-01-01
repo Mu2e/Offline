@@ -1,0 +1,83 @@
+# -*- mode: tcl -*-
+#------------------------------------------------------------------------------
+# Machine-learning helix finder (GNNHelixFinder) for the trigger: opt-in alternative to the APR helix finder
+# (AgnosticHelixFinder). Nothing in the default Offline or trigger configuration includes this file.
+#
+# Producers defined here (all inputs/labels are those of the standard trigger reco sequence; adjust if yours differ):
+#   TrigMergedTimeClusters     merge of the TZ (tracker) and calorimeter time-peak clusters on the panel combo hits
+#   TrigGNNHelixFinder  the network-based finder, run on TrigMergedTimeClusters
+#   TrigGNNHelixMerger  overlap removal, same settings as the APR helix merger
+# The settings below are the validated baseline operating point (edge threshold 0.2, fragment merging with
+# mergeMinUsedFrac 0.7, target refit for |d0| > 150 mm, far-fragment grow pass). The network weights come from the
+# MLTrain/GNNHelixFinder training package; see the header of GNNHelixFinder_module.cc for the file format.
+#
+# Use (the trigger paths themselves live in mu2e-trig-config, so this is an example, not a change of any path):
+#   #include "Offline/TrkPatRec/fcl/GNNHelixFinder.fcl"
+#   physics.producers.TrigMergedTimeClusters    : @local::TrkPatRecGNN.producers.TrigMergedTimeClusters
+#   physics.producers.TrigGNNHelixFinder : @local::TrkPatRecGNN.producers.TrigGNNHelixFinder
+#   physics.producers.TrigGNNHelixMerger : @local::TrkPatRecGNN.producers.TrigGNNHelixMerger
+#   # KalSeed fit of the GNN helices: the APR fit with the input collection replaced
+#   physics.producers.TrigGNNKSF : @local::physics.producers.TrigAprKSF
+#   physics.producers.TrigGNNKSF.ModuleSettings.HelixSeedCollections : [ "TrigGNNHelixMerger" ]
+#   # in the path (e.g. apr_TrkDe_75m70p_D0200), replace  TrigAprHelixFinder, TrigAprHelixMerger, TrigAprKSF  by
+#   #   TrigCalTimePeakFinder, TrigMergedTimeClusters, TrigGNNHelixFinder, TrigGNNHelixMerger, TrigGNNKSF
+#   # (the TZ time-cluster filter of the path may be pointed at TrigMergedTimeClusters, as may the helix/KalSeed filters
+#   # at TrigGNNHelixMerger / TrigGNNKSF). The performance quoted in the PR also used TrigTZClusterFinder.clusterThresh : 10
+#   # and looser HelixFilter cuts (minNStrawHits 8, minHitRatio 0.2, maxChi2XY/PhiZ 16, minAbsLambda 30) and
+#   # KalSeedFilter minNStrawHits 8; these belong to the trigger configuration and are not set here.
+#------------------------------------------------------------------------------
+BEGIN_PROLOG
+TrkPatRecGNN : {
+  producers : {
+    TrigMergedTimeClusters : {
+      module_type     : MergeTimeClusters
+      timeClusterTags : [ "TrigTZClusterFinder", "TrigCalTimePeakFinder" ]
+    }
+
+    TrigGNNHelixFinder : {
+      module_type    : GNNHelixFinder
+      comboHitTag    : "TrigFlagPH"
+      timeClusterTag : "TrigMergedTimeClusters"
+      weightsFile    : "Offline/TrkPatRec/data/GNNHelixFinder_h32i4.weights.txt"
+      edgeThreshold  : 0.20       # network edge score threshold (weights file: 0.5)
+      minHits        : 5          # minimum combo hits of a helix (weights file: 6)
+      mergeMinUsedFrac : 0.7      # fragment merge acceptance (weights file: 0.85)
+      # refit through the target if |d0| exceeds this; accept it at chi2/ndf < 10 even if it drops hits
+      targetRefitD0      : 150.
+      targetRefitChi2    : 10.
+      targetRefitMaxLoss : 100
+      # second pass: grow candidates and leftover fragments by seed fit + hit attachment
+      # |lambda| (mm) cut after the helix fit, same lambda as HelixFilter. 2000 is the loosest maxAbsLambda in the apr
+      # HelixFilters, so no APR HelixFilter decision changes; it removes nearly axial unphysical helices
+      # (|lambda| up to 1e7 mm) before the KalSeed fit.
+      maxAbsLambda       : 2000.
+      # maxEDepAvg is intentionally left at its default (1e9, no cut). Unlike APR (2.5 keV) the GNN finder applies no
+      # average straw-hit edep cut: it gains only ~0.2 pt of signal efficiency, the cut is sensitive to the edep scale
+      # (APR loses ~10% for a x1.25 edep scale, ML only 1-2%), and 0.04-0.14% of helices have an average edep above
+      # 4 keV (the ADC ceiling region).
+      growPass : {
+        enable           : true
+        attachPullCircle : 4.0
+        attachPullPhiZ   : 4.0
+        maxChi2XY        : 8.0
+        maxChi2ZPhi      : 8.0
+        # stricter cuts for new candidates (not containing a merged candidate)
+        newMinHits       : 8
+        newMaxChi2XY     : 3.0
+        newMaxChi2ZPhi   : 3.0
+      }
+    }
+
+    TrigGNNHelixMerger : {
+      module_type           : MergeHelices
+      HelixFinders          : [ "TrigGNNHelixFinder" ]
+      debugLevel            : 0
+      deltanh               : 5
+      scaleXY               : 1.1
+      scaleZPhi             : 7.5e-1
+      MinHitOverlapFraction : 0.5
+      MinNHitOverlap        : 10
+    }
+  }
+}
+END_PROLOG

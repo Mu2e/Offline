@@ -354,7 +354,8 @@ namespace mu2e {
         HPGeDetector const & hpge = *STM->getHPGeDetectorPtr();
         if (hpge.build()) {
           std::cout<<__func__<<" STM HPGe front face centre z         = "<< frontT + hpge.Z_HPGe()
-                   <<" at x = "<< -tungsten.offset_Spot() + hpge.offset_HPGe()
+                   <<" at x = "<< -tungsten.offset_Spot() + hpge.offsetX_HPGe()
+                   <<", y = "<< hpge.offsetY_HPGe()
                    <<"; most upstream point (endcap rim) z = "
                    << frontT + hpge.Z_HPGe() - hpge.EndcapR()*std::sqrt(2.)/2 <<std::endl;
         }

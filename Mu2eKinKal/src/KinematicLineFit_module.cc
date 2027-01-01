@@ -129,6 +129,7 @@ namespace mu2e {
       fhicl::Table<KKFitConfig> mu2eSettings { Name("KKFitSettings") };
       fhicl::Table<KKConfig> fitSettings { Name("FitSettings") };
       fhicl::Table<KKConfig> extSettings { Name("ExtensionSettings") };
+      fhicl::OptionalTable<KKConfig> metaUnbiasSettings { Name("MetaUnbiasSettings"), Comment("Optional schedule used to compute metaunbiased StrawHit residuals (refitting with each hit excluded, re-running the meta-iterations)") };
       fhicl::OptionalTable<KKExtrapConfig> extrapSettings { Name("ExtrapolationSettings") };
       fhicl::OptionalAtom<std::string> fitDirection { Name("FitDirection"), Comment("Particle direction to fit, either \"upstream\" or \"downstream\"")};
     };
@@ -174,6 +175,7 @@ namespace mu2e {
     KinKalGeom::SurfacePairCollection surfacess_to_sample_; // surfaces to sample the fit
     Config config_; // initial fit configuration object
     Config exconfig_; // extension configuration object
+    Config muconfig_; // optional configuration for metaunbiasing hits
   };
 
   KinematicLineFit::KinematicLineFit(const Parameters& settings) : art::EDProducer{settings},
@@ -218,6 +220,11 @@ namespace mu2e {
       }
       for(auto const& sidname : settings().modSettings().sampleSurfaces()) {
         ssids_.push_back(SurfaceId(sidname,SurfaceId::allIndices_)); // match all elements
+      }
+      if(settings().metaUnbiasSettings()){
+        muconfig_ = Mu2eKinKal::makeConfig(*settings().metaUnbiasSettings());
+        if(muconfig_.schedule().size() <= 1)
+          throw cet::exception("RECO")<<"mu2e::KinematicLineFit: MetaUnbiasSettings requires a non-empty schedule with at least 2 iterations" << endl;
       }
       // setup extrapolation
       if(settings().extrapSettings())extrap_ = make_unique<KKExtrap>(*settings().extrapSettings());
@@ -321,6 +328,7 @@ namespace mu2e {
             kkfit_.extendTrack(exconfig_,*kkbf_, *tracker,*strawresponse, chcol, *calo_h, cc_H, *kktrk );
           }
           goodfit = goodFit(*kktrk);
+          if(goodfit && muconfig_.schedule().size() > 0)kkfit_.metaUnbiasStrawHits(muconfig_,*kktrk);
           // extrapolate as required
           if(goodfit && extrap_) extrap_->extrapolate(*kktrk);
           bool save = goodFit(*kktrk);

@@ -915,7 +915,7 @@ namespace mu2e {
     rotHPGe.rotateY(45*CLHEP::degree);
 
     const CLHEP::HepRotation _HPGeRotation     =  rotHPGe;
-    const CLHEP::Hep3Vector  _HPGeOffsetInMu2e = _STMShieldingRef + CLHEP::Hep3Vector(-_STM_SSCoffset_Spot + _HPGeoffset_HPGe, 0., _HPGeZ_HPGe);
+    const CLHEP::Hep3Vector  _HPGeOffsetInMu2e = _STMShieldingRef + CLHEP::Hep3Vector(-_STM_SSCoffset_Spot + _HPGeoffsetX_HPGe, _HPGeoffsetY_HPGe, _HPGeZ_HPGe);
           stm._pSTMHPGeDetectorParams = std::unique_ptr<HPGeDetector>
           (new HPGeDetector(_HPGeBuild,
                             _HPGecrystalMaterial,
@@ -923,21 +923,31 @@ namespace mu2e {
                             _HPGewindowMaterial,
                             _HPGewallMaterial,
                             _HPGecapsuleMaterial,
+                            _HPGecapsuleInteriorMaterial,
+                            _HPGecapsuleMylarMaterial,
                             _HPGeEndcapR,
                             _HPGeEndcapL,
                             _HPGeCrystalR,
                             _HPGeCrystalL,
+                            _HPGeCrystalEdgeR,
                             _HPGeZ_HPGe,
                             _HPGeHoleR,
                             _HPGeHoleL,
+                            _HPGeHoleBottomR,
+                            _HPGeCapsule_RadialGap,
                             _HPGeCapsule_Wallthick,
                             _HPGeCapsule_Windowthick,
+                            _HPGeCapsule_Mylarthick,
                             _HPGeCapsule_Endthick,
                             _HPGeCapsule_Walllength,
                             _HPGeWindowD,
                             _HPGeEndcapD,
                             _HPGeAirD,
-                            _HPGeoffset_HPGe,
+                            _HPGeoffsetX_HPGe,
+                            _HPGeoffsetY_HPGe,
+                            _HPGePinBuild,
+                            _HPGePinR,
+                            _HPGePinMaterial,
                             _HPGeOffsetInMu2e,
                             _HPGeRotation));
 
@@ -2383,7 +2393,79 @@ namespace mu2e {
     _HPGeWindowD              = _config.getDouble("stm.HPGe.WindowD");
     _HPGeEndcapD              = _config.getDouble("stm.HPGe.EndcapD");
     _HPGeAirD                 = _config.getDouble("stm.HPGe.AirD");
-    _HPGeoffset_HPGe          = _config.getDouble("stm.HPGe.offset_HPGe");
+    // A config that states offsetY_HPGe must state x as offsetX_HPGe. One
+    // without it (STM_v08, v09) gives x as offset_HPGe and leaves y at 0.
+    // Mixing the two namings is refused rather than one silently ignored.
+    if (_config.hasName("stm.HPGe.offsetY_HPGe")) {
+      if (_config.hasName("stm.HPGe.offset_HPGe")) {
+        throw cet::exception("GEOM")
+          << "STMMaker: stm.HPGe.offsetY_HPGe is set, so the x offset must be given as "
+          << "stm.HPGe.offsetX_HPGe; remove stm.HPGe.offset_HPGe.\n";
+      }
+      _HPGeoffsetX_HPGe       = _config.getDouble("stm.HPGe.offsetX_HPGe");
+      _HPGeoffsetY_HPGe       = _config.getDouble("stm.HPGe.offsetY_HPGe");
+    } else {
+      if (_config.hasName("stm.HPGe.offsetX_HPGe")) {
+        throw cet::exception("GEOM")
+          << "STMMaker: stm.HPGe.offsetX_HPGe is set without stm.HPGe.offsetY_HPGe; "
+          << "state both, or give the x offset alone as stm.HPGe.offset_HPGe.\n";
+      }
+      _HPGeoffsetX_HPGe       = _config.getDouble("stm.HPGe.offset_HPGe");
+      _HPGeoffsetY_HPGe       = 0.;
+    }
+    // New in STM_v11. Files without them (STM_v08, v09) keep their old
+    // geometry, so past analyses are not disturbed: the hemisphere closing
+    // the hole takes the hole's radius, the crystal's front edge is square,
+    // the capsule wall touches the crystal, no volume fills the capsule (it
+    // holds the parent's air), the capsule window is Al alone and no pin is
+    // placed.
+    _HPGeCapsule_RadialGap    = _config.getDouble("stm.HPGe.Capsule_RadialGap", 0.);
+    if (_HPGeCapsule_RadialGap < 0.) {
+      throw cet::exception("GEOM")
+        << "STMMaker: stm.HPGe.Capsule_RadialGap must not be negative, got "
+        << _HPGeCapsule_RadialGap << ".\n";
+    }
+    _HPGeHoleBottomR          = _config.getDouble("stm.HPGe.HoleBottomR", _HPGeHoleR);
+    _HPGeCrystalEdgeR         = _config.getDouble("stm.HPGe.CrystalEdgeR", 0.);
+    // The rounding must stay clear of the hole (which reaches to radius
+    // HoleR) and fit within the crystal's length.
+    if (_HPGeCrystalEdgeR < 0. || _HPGeCrystalEdgeR >= _HPGeCrystalR - _HPGeHoleR
+        || _HPGeCrystalEdgeR >= _HPGeCrystalL) {
+      throw cet::exception("GEOM")
+        << "STMMaker: stm.HPGe.CrystalEdgeR must be in [0, CrystalR - HoleR = "
+        << _HPGeCrystalR - _HPGeHoleR << ") and below CrystalL = " << _HPGeCrystalL
+        << ", got " << _HPGeCrystalEdgeR << ".\n";
+    }
+    _HPGecapsuleInteriorMaterial = _config.getString("stm.HPGe.capsuleInteriorMaterial", "");
+    _HPGeCapsule_Mylarthick   = _config.getDouble("stm.HPGe.Capsule_Mylarthick", 0.);
+    if (_HPGeCapsule_Mylarthick < 0.) {
+      throw cet::exception("GEOM")
+        << "STMMaker: stm.HPGe.Capsule_Mylarthick must not be negative, got "
+        << _HPGeCapsule_Mylarthick << ".\n";
+    }
+    _HPGecapsuleMylarMaterial = readStringIfBuilt(_config, "stm.HPGe.capsule_MylarMaterial", _HPGeCapsule_Mylarthick > 0.);
+    _HPGePinBuild             = _config.getBool("stm.HPGe.pin.build", false);
+    _HPGePinR                 = readDoubleIfBuilt(_config, "stm.HPGe.pin.r", _HPGePinBuild);
+    _HPGePinMaterial          = readStringIfBuilt(_config, "stm.HPGe.pin.material", _HPGePinBuild);
+    if (!(_HPGeHoleBottomR > 0.) || _HPGeHoleBottomR > _HPGeHoleR) {
+      throw cet::exception("GEOM")
+        << "STMMaker: stm.HPGe.HoleBottomR must be in (0, HoleR = " << _HPGeHoleR
+        << "], got " << _HPGeHoleBottomR << ".\n";
+    }
+    if (_HPGeHoleBottomR >= _HPGeCrystalL - _HPGeHoleL) {
+      throw cet::exception("GEOM")
+        << "STMMaker: stm.HPGe.HoleBottomR = " << _HPGeHoleBottomR
+        << " reaches the crystal front, which is CrystalL - HoleL = "
+        << _HPGeCrystalL - _HPGeHoleL << " beyond the hole's cylinder.\n";
+    }
+    // The pin's flat tip rests on the hemisphere where its radius equals the
+    // pin's, so the pin must be narrower than the hemisphere. HoleBottomR <=
+    // HoleR, so it then also clears the hole's cylinder and the capsule end's hole.
+    if (_HPGePinBuild && !(_HPGePinR > 0. && _HPGePinR < _HPGeHoleBottomR)) {
+      throw cet::exception("GEOM")
+        << "STMMaker: stm.HPGe.pin.r must be in (0, HoleBottomR = " << _HPGeHoleBottomR
+        << "), got " << _HPGePinR << ".\n";
+    }
 
     _LaBrBuild                = _config.getBool("stm.LaBr.build");
     _LaBrcrystalMaterial      = _config.getString("stm.LaBr.crystalMaterial");

@@ -680,6 +680,14 @@ cet_build_plugin(MuplusMichelGenerator art::tool
       Offline::Mu2eUtilities
 )
 
+cet_build_plugin(PhotonDiskGun art::module
+    REG_SOURCE src/PhotonDiskGun_module.cc
+    LIBRARIES REG
+      Offline::MCDataProducts
+      Offline::DataProducts
+      Offline::SeedService
+)
+
 cet_build_plugin(PhotonGun art::module
     REG_SOURCE src/PhotonGun_module.cc
     LIBRARIES REG
