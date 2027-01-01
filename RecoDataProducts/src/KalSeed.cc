@@ -3,7 +3,7 @@
 #include "Offline/GlobalConstantsService/inc/ParticleDataList.hh"
 #include "cetlib_except/exception.h"
 #include <limits>
-#include <ranges>
+#include <algorithm>
 namespace mu2e {
 
   const double KalSeed::_regrowtol(1e-3); // 1 ps minimum for regrown segments
@@ -139,22 +139,19 @@ namespace mu2e {
   }
 
   KinKal::TimeRange KalSeed::hitRange(bool active) const {
-    if(hits().size() == 0) throw cet::exception("RECO")<<"mu2e::KalSeed: no hits" << std::endl;
+    if(hits().size() == 0)return timeRange();
     float tmin = std::numeric_limits<float>::max();
     float tmax = -tmin;
     for(auto const& hit : hits()){
       if((!active) || hit.flag().hasAnyProperty(StrawHitFlag::active)){
         tmin = std::min(tmin,hit.particleToca());
-      }
-    }
-    for(auto const& hit : hits() | std::views::reverse ){
-      if( (!active) || hit.flag().hasAnyProperty(StrawHitFlag::active)){
         tmax = std::max(tmax,hit.particleToca());
       }
     }
-    if(tmin < tmax){
+
+    if(tmin <= tmax){ // a single hit gives a zero-width range
       return KinKal::TimeRange(tmin,tmax);
-    } else if(!active){
+    } else if(active){ // no active hits: use all of them
       return hitRange(false);
     } else
       throw cet::exception("RECO")<<"mu2e::KalSeed: invalid hit range" << std::endl;
@@ -163,59 +160,38 @@ namespace mu2e {
   std::vector<KalSegment>::const_iterator KalSeed::t0Segment(double& t0) const {
     if(segments().size() == 0) throw cet::exception("RECO")<<"mu2e::KalSeed: no segments" << std::endl;
     auto t0seg = segments().end();
-    // find the the active hit time range, and search within that for an exact match
-    auto hitrange = hitRange(true);
-    float tdiff(std::numeric_limits<float>::max());
-    auto bseg = nearestSegment(hitrange.begin());
-    auto eseg = nearestSegment(hitrange.end());
-    for(auto iseg = bseg; iseg <= eseg; ++iseg){
-      auto t0test = iseg->t0Val(_status);
-      auto dt = iseg->timeRange().minTimeTo(t0test);
+    double tdiff(std::numeric_limits<double>::max());
+    // test a segment, and keep it if its t0 is closer to its own time range than the current best. Returns true if t0 is inside the range
+    auto testSegment = [&](auto const& iseg) {
+      double t0test = iseg->t0Val(_status);
+      double dt = iseg->timeRange().minTimeTo(t0test);
       if(dt < tdiff){
         t0 = t0test;
         t0seg = iseg;
         tdiff = dt;
-        if(tdiff <= 0.0)return t0seg;
       }
+      return dt <= 0.0;
+    };
+    // search for an exact match within the active hit time range
+    auto hitrange = hitRange(true);
+    auto const eseg = std::next(nearestSegment(hitrange.end()));
+    for(auto iseg = nearestSegment(hitrange.begin()); iseg < eseg; ++iseg){
+      if(testSegment(iseg)) return t0seg;
     }
-    if(t0seg != segments().end()) {
-      // if the best t0 value is inside the hit range, we're done
-      if(hitrange.inRange(t0)){
-        return t0seg;
-      } else {
-        // find the closest segment in the appropriate direction
-        auto jseg = t0seg;
-        if(t0 < hitrange.begin()){
-          while(jseg != segments().begin()){
-            --jseg;
-            auto t0test = jseg->t0Val(_status);
-            auto dt = jseg->timeRange().minTimeTo(t0test);
-            if(dt < tdiff){
-              t0 = t0test;
-              t0seg = jseg;
-              tdiff = dt;
-              if(tdiff <= 0.0)return t0seg;
-            }
-          }
-        } else {
-          while(jseg < segments().end()){
-            ++jseg;
-            auto t0test = jseg->t0Val(_status);
-            auto dt = jseg->timeRange().minTimeTo(t0test);
-            if(dt < tdiff){
-              t0 = t0test;
-              t0seg = jseg;
-              tdiff = dt;
-              if(tdiff <= 0.0)return t0seg;
-            }
-          }
-        }
-      }
-      return t0seg;
-    } else {
-      // degenerate case; return the segment closest to the hit range mid t0 value;
+    if(t0seg == segments().end()){
+      // degenerate case; return the segment closest to the middle of the hit range
       t0seg = nearestSegment(hitrange.mid());
       t0 = t0seg->t0Val(_status);
+    } else if(t0 < hitrange.begin()){
+      // the best t0 is before the hits: search earlier segments
+      for(auto iseg = t0seg; iseg != segments().begin(); ){
+        if(testSegment(--iseg)) break;
+      }
+    } else if(t0 >= hitrange.end()){
+      // the best t0 is after the hits: search later segments
+      for(auto iseg = std::next(t0seg); iseg != segments().end(); ++iseg){
+        if(testSegment(iseg)) break;
+      }
     }
     return t0seg;
   }
