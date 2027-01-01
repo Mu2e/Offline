@@ -59,6 +59,7 @@ namespace mu2e {
     float domainTolerance() const { return _dtol; }
     auto const& strawMaterialScale() const { return _strawmatscale; }
     unsigned nHits(bool active=true) const;
+    KinKal::TimeRange hitRange(bool active=true) const;
     float fitConsistency() const { return _fitcon; }
     UInt_t nTrajSegments() const { return _segments.size(); }
     KinKal::TimeRange timeRange() const { return KinKal::TimeRange(_segments.front()._tmin,_segments.back()._tmax); }

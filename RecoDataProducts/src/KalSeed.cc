@@ -3,6 +3,7 @@
 #include "Offline/GlobalConstantsService/inc/ParticleDataList.hh"
 #include "cetlib_except/exception.h"
 #include <limits>
+#include <ranges>
 namespace mu2e {
 
   const double KalSeed::_regrowtol(1e-3); // 1 ps minimum for regrown segments
@@ -94,16 +95,13 @@ namespace mu2e {
 
   std::vector<KalSegment>::const_iterator KalSeed::nearestSegment(double time)  const {
     auto retval = segments().end();
-    float dmin(std::numeric_limits<float>::max());
+    float tdiff(std::numeric_limits<float>::max());
     for(auto ikseg = segments().begin(); ikseg !=segments().end(); ikseg++) {
-      if(ikseg->tmin() < time && ikseg->tmax() > time) {
+      float timeto = ikseg->timeRange().minTimeTo(time);
+      if(timeto < tdiff){
+        tdiff = timeto;
         retval = ikseg;
-        break;
-      }
-      float dist = std::min(fabs(ikseg->tmin()-time),fabs(ikseg->tmax()-time));
-      if(dist < dmin){
-        dmin = dist;
-        retval = ikseg;
+        if(timeto <= 0.0)break;
       }
     }
     return retval;
@@ -140,22 +138,86 @@ namespace mu2e {
     return retval;
   }
 
+  KinKal::TimeRange KalSeed::hitRange(bool active) const {
+    if(hits().size() == 0) throw cet::exception("RECO")<<"mu2e::KalSeed: no hits" << std::endl;
+    float tmin = std::numeric_limits<float>::max();
+    float tmax = -tmin;
+    for(auto const& hit : hits()){
+      if((!active) || hit.flag().hasAnyProperty(StrawHitFlag::active)){
+        tmin = std::min(tmin,hit.particleToca());
+      }
+    }
+    for(auto const& hit : hits() | std::views::reverse ){
+      if( (!active) || hit.flag().hasAnyProperty(StrawHitFlag::active)){
+        tmax = std::max(tmax,hit.particleToca());
+      }
+    }
+    if(tmin < tmax){
+      return KinKal::TimeRange(tmin,tmax);
+    } else if(!active){
+      return hitRange(false);
+    } else
+      throw cet::exception("RECO")<<"mu2e::KalSeed: invalid hit range" << std::endl;
+  }
 
   std::vector<KalSegment>::const_iterator KalSeed::t0Segment(double& t0) const {
     if(segments().size() == 0) throw cet::exception("RECO")<<"mu2e::KalSeed: no segments" << std::endl;
-// start with the middle
-    t0 = timeRange().mid();
-    auto iseg = nearestSegment(t0);
-    t0 = iseg->t0Val(_status);
-    auto oldseg = segments().end();
-    unsigned ntest(0);
-    while((!iseg->timeRange().inRange(t0)) && iseg != oldseg && ntest < segments().size()){
-      oldseg = iseg;
-      t0 = iseg->t0Val(_status);
-      iseg = nearestSegment(t0);
-      ++ntest;
+    auto t0seg = segments().end();
+    // find the the active hit time range, and search within that for an exact match
+    auto hitrange = hitRange(true);
+    float tdiff(std::numeric_limits<float>::max());
+    auto bseg = nearestSegment(hitrange.begin());
+    auto eseg = nearestSegment(hitrange.end());
+    for(auto iseg = bseg; iseg <= eseg; ++iseg){
+      auto t0test = iseg->t0Val(_status);
+      auto dt = iseg->timeRange().minTimeTo(t0test);
+      if(dt < tdiff){
+        t0 = t0test;
+        t0seg = iseg;
+        tdiff = dt;
+        if(tdiff <= 0.0)return t0seg;
+      }
     }
-    return iseg;
+    if(t0seg != segments().end()) {
+      // if the best t0 value is inside the hit range, we're done
+      if(hitrange.inRange(t0)){
+        return t0seg;
+      } else {
+        // find the closest segment in the appropriate direction
+        auto jseg = t0seg;
+        if(t0 < hitrange.begin()){
+          while(jseg != segments().begin()){
+            --jseg;
+            auto t0test = jseg->t0Val(_status);
+            auto dt = jseg->timeRange().minTimeTo(t0test);
+            if(dt < tdiff){
+              t0 = t0test;
+              t0seg = jseg;
+              tdiff = dt;
+              if(tdiff <= 0.0)return t0seg;
+            }
+          }
+        } else {
+          while(jseg < segments().end()){
+            ++jseg;
+            auto t0test = jseg->t0Val(_status);
+            auto dt = jseg->timeRange().minTimeTo(t0test);
+            if(dt < tdiff){
+              t0 = t0test;
+              t0seg = jseg;
+              tdiff = dt;
+              if(tdiff <= 0.0)return t0seg;
+            }
+          }
+        }
+      }
+      return t0seg;
+    } else {
+      // degenerate case; return the segment closest to the hit range mid t0 value;
+      t0seg = nearestSegment(hitrange.mid());
+      t0 = t0seg->t0Val(_status);
+    }
+    return t0seg;
   }
 
   double KalSeed::t0Val() const {
@@ -169,6 +231,7 @@ namespace mu2e {
     auto segiter = t0Segment(t0);
     return segiter->t0Var(_status);
   }
+
 
   // deprecated legacy functions
 
