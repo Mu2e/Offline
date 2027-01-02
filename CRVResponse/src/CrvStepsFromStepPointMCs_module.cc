@@ -60,6 +60,8 @@ namespace mu2e
           Comment("Use total energy deposition instead. Visible is a new default"),false};
         fhicl::Atom<bool> noPostPositionAvailable{ Name("noPostPositionAvailable"),
           Comment("No postposition is available for CRY3/4 samples"),false};
+        fhicl::Atom<double> minimumEDep{ Name("minimumEDep"),
+          Comment("CrvSteps with a smaller energy deposition (in MeV) are not stored"),0.0};
 
       };
       using Parameters = art::EDProducer::Table<Config>;
@@ -86,6 +88,7 @@ namespace mu2e
       bool     _removeNeutralParticles;
       bool     _useTotalEDep;
       bool     _noPostPositionAvailable;
+      double   _minimumEDep;
       unsigned _csize, _ssize;
       // StepPointMC selector
       // This selector will select only data products with the given instance name.
@@ -107,6 +110,7 @@ namespace mu2e
     _removeNeutralParticles(config().removeNeutralParticles()),
     _useTotalEDep(config().useTotalEDep()),
     _noPostPositionAvailable(config().noPostPositionAvailable()),
+    _minimumEDep(config().minimumEDep()),
     _csize(config().csize()),
     _ssize(config().startSize()),
     _selector(art::ProductInstanceNameSelector(config().stepPointsInstance())),
@@ -280,6 +284,12 @@ namespace mu2e
       {
         if(first.isNull() || last.isNull())
           throw cet::exception("SIM")<<"mu2e::CrvStepsFromStepPointMCs: No first or last step" << endl;
+
+        if(edep<_minimumEDep)
+        {
+          spmcIndices.pop_back();  //there is no CrvStep for these StepPointMCs
+          continue;
+        }
 
         // Define the position at entrance and exit
         CLHEP::Hep3Vector startPos = first->position();
