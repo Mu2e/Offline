@@ -559,32 +559,71 @@ namespace mu2e {
     std::set<StrawId> oldstraws;
     for(auto const& strawxing : kktrk.strawXings())oldstraws.insert(strawxing->strawId());
     for(auto const& strawxing : addexings)oldstraws.insert(strawxing->strawId());
-    // check for vertical tracks
-    auto t0pos = ptraj.position3(ptraj.t0());
-    auto t0dir = ptraj.direction(ptraj.t0());
     KKSTRAWHITPTR shptr; // empty ptr
-    if (fabs(t0dir.Z()) < addStrawMinDz_){
-      // looping over every plane for vertical tracks is inefficient FIXME
-      for(auto const& plane : tracker.planes()){
-        if(tracker.planeExists(plane.id())) {
+    auto const& trange = ptraj.range();
+    // Go hierarchically through planes and panels to find new straws hit by this track.
+    for(auto const& plane : tracker.planes()){
+      if(tracker.planeExists(plane.id())) {
+        double plz = plane.origin().z();
+        // find the track position and direction at this plane's central z.
+        double zt = ptraj.zTime(plz,trange.begin());
+        auto plpos = ptraj.position3(zt);
+        auto tdir = ptraj.direction(zt);
+        // if the track is nearly vertical at this plane, the Z crossing doesn't constrain which straws are hit: test them all
+        bool vertical = fabs(tdir.Z()) < addStrawMinDz_;
+        double tz(plz), zbuffer(0.0);
+        if(vertical){
+          // the Z crossing can be arbitrarily far away: use the nearest point in the fit range instead
+          zt = std::clamp(zt,trange.begin(),trange.end());
+          tz = ptraj.position3(zt).Z();
+          // allow for the Z change while crossing the tracker
+          zbuffer = 2*strawradius_*(1+maxDStraw_) + 2*rmax_*fabs(tdir.Z());
+        }
+        // rough check on the point radius; this is meaningless for vertical tracks
+        double rho = plpos.Rho();
+        if(vertical || (rho > rmin_ && rho < rmax_) || skipStrawCheck_){
+          // loop over panels in this plane
           for(auto panel_p : plane.panels()){
             auto const& panel = *panel_p;
-            double zbuffer = 2*strawradius_*(1+maxDStraw_);
-            if (panel.origin().z() > t0pos.Z()+zbuffer || panel.origin().z() < t0pos.Z()-zbuffer){
-              continue;
+            int nstraws = static_cast<int>(panel.nStraws());
+            // range of straws to test; istrmax is exclusive
+            int istrmin(0), istrmax(nstraws);
+            if(vertical){
+              // only consider panels near the track in Z
+              if(fabs(panel.origin().z()-tz) > zbuffer) continue;
+            } else {
+              // linearly correct position for the track direction due to difference in panel-plane Z position
+              double dz = panel.origin().z()-plz;
+              auto papos = plpos + (dz/tdir.Z())*tdir;
+              // convert this position into panel coordinates
+              CLHEP::Hep3Vector cpos(papos.X(),papos.Y(),papos.Z()); // clumsy translation
+              auto pposv = panel.dsToPanel()*cpos;
+              // calculate v change across panel
+              double dirv = fabs(tdir.Dot(VEC3(panel.vDirection()))/tdir.Z());
+              // translate the y position into a rough straw number, and find the (integral) straw buffer around that.
+              // These can exceed the integer range when tdir.Z() is small, so only convert to integer after limiting to physical straws
+              double dstraw = maxDStraw_ + std::floor(dirv * strawNBuffer_*2*strawradius_ * spitch_);
+              double cstraw = rint( (pposv.y()-ymin_)*spitch_);
+              // require this be within the buffer.  This just reduces the number of calls to PCA
+              if(!std::isfinite(cstraw) || cstraw < -dstraw || cstraw >= nstraws + dstraw) continue;
+              istrmin = static_cast<int>(std::clamp(cstraw-dstraw,0.0,nstraws-1.0));
+              istrmax = static_cast<int>(std::clamp(cstraw+dstraw+1.0,0.0,static_cast<double>(nstraws)));
+              // largest straw is the innermost; use that to test length
+              if(fabs(pposv.x()) >= panel.getStraw(istrmin).halfLength() + maxStrawUposBuff_ && !skipStrawCheck_) continue;
             }
-            double t = ptraj.t0();
-            // test all straws
-            for(unsigned istr = 0; istr < panel.nStraws(); ++istr){
+            // loop over straws
+            double thint = zt;
+            for(int istr = istrmin; istr < istrmax; ++istr){
               auto const& straw = panel.getStraw(istr);
               // add strawExists test TODO
               // make sure we haven't already seen this straw
               if(oldstraws.find(straw.id()) == oldstraws.end()){
-                auto sline = Mu2eKinKal::strawLine(straw,t); // line down the straw axis center
-                CAHint hint(t,t);
+                auto sline = Mu2eKinKal::strawLine(straw,thint); // line down the straw axis center
+                CAHint hint(thint,thint);
                 // compute PCA between the trajectory and this straw
                 PCA pca(ptraj, sline, hint, tprec_ );
-                t = pca.particleToca();
+                // vertical tracks cross the panel along the straw layer: use this result to start the next straw
+                if(vertical && pca.usable()) thint = pca.particleToca();
                 // require consistency with this track passing through this straw
                 double du = fabs((pca.sensorPoca().Vect()-VEC3(straw.wirePosition(0.0))).Dot(VEC3(straw.wireDirection(0.0))));
                 double doca = fabs(pca.doca());
@@ -595,70 +634,10 @@ namespace mu2e {
                 }
               } // not existing straw cut
             } // straws loop
-          }
-        }
-      }
-    }else{
-      // Go hierarchically through planes and panels to find new straws hit by this track.
-      for(auto const& plane : tracker.planes()){
-        if(tracker.planeExists(plane.id())) {
-          double plz = plane.origin().z();
-          // find the track position in at this plane's central z.
-          double zt = ptraj.zTime(plz,ptraj.range().begin());
-          auto plpos = ptraj.position3(zt);
-          // rough check on the point radius
-          double rho = plpos.Rho();
-          if((rho > rmin_ && rho < rmax_) || skipStrawCheck_){
-            // loop over panels in this plane
-            for(auto panel_p : plane.panels()){
-              auto const& panel = *panel_p;
-              // linearly correct position for the track direction due to difference in panel-plane Z position
-              auto tdir = ptraj.direction(zt);
-              double dz = panel.origin().z()-plz;
-              auto papos = plpos + (dz/tdir.Z())*tdir;
-              // convert this position into panel coordinates
-              CLHEP::Hep3Vector cpos(papos.X(),papos.Y(),papos.Z()); // clumsy translation
-              auto pposv = panel.dsToPanel()*cpos;
-
-              // calculate v change across panel
-              auto dirv = fabs(tdir.Dot(VEC3(panel.vDirection()))/tdir.Z());
-              int ibuffer = dirv * strawNBuffer_*2*strawradius_ * spitch_;
-
-              // translate the y position into a rough straw number
-              int istraw = static_cast<int>(rint( (pposv.y()-ymin_)*spitch_));
-              // require this be within the (integral) straw buffer.  This just reduces the number of calls to PCA
-              if(istraw >= -maxDStraw_-ibuffer && istraw < static_cast<int>(panel.nStraws()) + maxDStraw_+ibuffer ){
-                unsigned istrmin = static_cast<unsigned>(std::max(istraw-maxDStraw_-ibuffer,0));
-                // largest straw is the innermost; use that to test length
-                if((fabs(pposv.x()) < panel.getStraw(istrmin).halfLength() + maxStrawUposBuff_) || skipStrawCheck_) {
-                  unsigned istrmax = static_cast<unsigned>(std::min(istraw+maxDStraw_+ibuffer,static_cast<int>(panel.nStraws())-1));
-                  // loop over straws
-                  for(unsigned istr = istrmin; istr <= istrmax; ++istr){
-                    auto const& straw = panel.getStraw(istr);
-                    // add strawExists test TODO
-                    // make sure we haven't already seen this straw
-                    if(oldstraws.find(straw.id()) == oldstraws.end()){
-                      auto sline = Mu2eKinKal::strawLine(straw,zt); // line down the straw axis center
-                      CAHint hint(zt,zt);
-                      // compute PCA between the trajectory and this straw
-                      PCA pca(ptraj, sline, hint, tprec_ );
-                      // require consistency with this track passing through this straw
-                      double du = fabs((pca.sensorPoca().Vect()-VEC3(straw.wirePosition(0.0))).Dot(VEC3(straw.wireDirection(0.0))));
-                      double doca = fabs(pca.doca());
-                      double dsig = std::max(0.0,doca-strawradius_)/sqrt(std::max(pca.docaVar(),std::numeric_limits<double>::min()));
-                      if(doca < maxStrawDoca_ && dsig < maxStrawDocaCon_ && du < straw.halfLength() + maxStrawUposBuff_){
-                        addexings.push_back(std::make_shared<KKSTRAWXING>(shptr,static_cast<CA>(pca),smat,straw));
-                        oldstraws.insert(straw.id());
-                      }
-                    } // not existing straw cut
-                  } // straws loop
-                } // straw length cut
-              } // straw index cut
-            } // panels loop
-          } // radius cut
-        } // plane exists cut
-      }  // planes loop
-    } // vertical track check
+          } // panels loop
+        } // radius cut
+      } // plane exists cut
+    }  // planes loop
   } // end function
 
 
