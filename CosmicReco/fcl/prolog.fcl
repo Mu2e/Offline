@@ -99,7 +99,6 @@ CosmicReco : { @table::CosmicReco
       minPeak : 5
       MaxPairs : 2000
       MaxLines : 3  # with pileup, the longest line in the window is often not the muon
-      MaxT0Spread : 12  # ns; the hits of a muon agree in time (rms about 8 ns), those of a chance line do not (about 18 ns)
    }
 
    CosmicDriftFit : {
