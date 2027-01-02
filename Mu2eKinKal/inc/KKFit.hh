@@ -1017,6 +1017,11 @@ namespace mu2e {
         matxing->materialEffects(dmom,paramomvar,perpmomvar);
         inters.emplace_back(ktraj.stateEstimate(matxing->time()),XYZVectorF(ktraj.bnom()),matxing->surfaceId(),matxing->intersection(),dmom);
       }
+      for(auto const& matxing : kktrk.materialVolumeXings()){
+        double stime = matxing->time() - epsilon;
+        auto const& ktraj = ptraj.nearestPiece(stime);
+        inters.emplace_back(ktraj.stateEstimate(matxing->time()),XYZVectorF(ktraj.bnom()),matxing->surfaceId(),matxing->intersection(),matxing->volumeEffects().dmom);
+      }
     }
     // record other intersections saved in the track
     for(auto const& interpair : kktrk.intersections()) {

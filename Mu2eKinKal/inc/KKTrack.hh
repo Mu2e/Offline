@@ -10,6 +10,7 @@
 #include "Offline/Mu2eKinKal/inc/KKStrawHitCluster.hh"
 #include "Offline/Mu2eKinKal/inc/KKStrawXing.hh"
 #include "Offline/Mu2eKinKal/inc/KKShellXing.hh"
+#include "Offline/Mu2eKinKal/inc/KKVolumeXing.hh"
 #include "Offline/Mu2eKinKal/inc/KKCaloHit.hh"
 #include "Offline/DataProducts/inc/SurfaceId.hh"
 #include "Offline/RecoDataProducts/inc/TrkFitFlag.hh"
@@ -63,6 +64,9 @@ namespace mu2e {
       using KKMATRECXING = KKShellXing<KTRAJ,KinKal::Plane>;  // passive plane: Rectangle or Annulus
       using KKMATRECXINGPTR = std::shared_ptr<KKMATRECXING>;
       using KKMATRECXINGCOL = std::vector<KKMATRECXINGPTR>;
+      using KKMATVOLXING = KKVolumeXing<KTRAJ>;  // passive volume: concrete slab
+      using KKMATVOLXINGPTR = std::shared_ptr<KKMATVOLXING>;
+      using KKMATVOLXINGCOL = std::vector<KKMATVOLXINGPTR>;
       using KKINTER = std::tuple<SurfaceId,KinKal::Intersection>;
       using KKINTERCOL = std::vector<KKINTER>;
       using TRACK = KinKal::Track<KTRAJ>;
@@ -100,6 +104,7 @@ namespace mu2e {
         this->remap_pointer_collection<EXING>(crvxings_, rhs.CRVXings(), context);
         this->remap_pointer_collection<EXING>(matcylxings_, rhs.materialCylXings(), context);
         this->remap_pointer_collection<EXING>(matrecxings_, rhs.materialPlaneXings(), context);
+        this->remap_pointer_collection<EXING>(matvolxings_, rhs.materialVolumeXings(), context);
         this->remap_pointer_collection<EXING>(calomatcylxings_, rhs.caloMaterialCylXings(), context);
         this->remap_pointer_collection<EXING>(calomatrecxings_, rhs.caloMaterialPlaneXings(), context);
       }
@@ -133,6 +138,8 @@ namespace mu2e {
       void addMaterialCylXing(KKMATCYLXINGPTR const& matxing,TimeDir const& tdir);
       // add passive rectangular material Xing
       void addMaterialPlaneXing(KKMATRECXINGPTR const& matxing,TimeDir const& tdir);
+      // add passive volume material Xing
+      void addMaterialVolumeXing(KKMATVOLXINGPTR const& matxing,TimeDir const& tdir);
       // add calorimeter planar and cylindrical material Xings inside the fit range, refitting the track
       void addCaloMaterialXings(KKMATRECXINGCOL const& planexings, KKMATCYLXINGCOL const& cylxings);
       // add IPA Xing
@@ -159,6 +166,7 @@ namespace mu2e {
       KKCRVXINGCOL const& CRVXings() const { return crvxings_; }
       KKMATCYLXINGCOL const& materialCylXings() const { return matcylxings_; }
       KKMATRECXINGCOL const& materialPlaneXings() const { return matrecxings_; }
+      KKMATVOLXINGCOL const& materialVolumeXings() const { return matvolxings_; }
       KKMATCYLXINGCOL const& caloMaterialCylXings() const { return calomatcylxings_; }
       KKMATRECXINGCOL const& caloMaterialPlaneXings() const { return calomatrecxings_; }
       KKINTERCOL const& intersections() const { return inters_; }
@@ -193,6 +201,7 @@ namespace mu2e {
       KKCRVXINGCOL crvxings_; // crv crossings using in extrapolation
       KKMATCYLXINGCOL matcylxings_; // passive cylindrical material crossings used in extrapolation
       KKMATRECXINGCOL matrecxings_; // passive planar material crossings used in extrapolation
+      KKMATVOLXINGCOL matvolxings_; // passive volume material crossings used in extrapolation
       KKMATCYLXINGCOL calomatcylxings_; // calorimeter cylindrical material crossings used in the fit
       KKMATRECXINGCOL calomatrecxings_; // calorimeter planar material crossings used in the fit
       KKINTERCOL inters_; // other recorded intersections
@@ -379,6 +388,13 @@ namespace mu2e {
       << " active " << matxingptr->active() << std::endl;
     // store the xing
     matrecxings_.push_back(matxingptr);
+  }
+
+  template <class KTRAJ> void KKTrack<KTRAJ>::addMaterialVolumeXing(KKMATVOLXINGPTR const& matxingptr,TimeDir const& tdir) {
+    std::shared_ptr<KinKal::ElementXing<KTRAJ>> exptr = std::static_pointer_cast<KinKal::ElementXing<KTRAJ>>(matxingptr);
+    if(!this->extrapolate(exptr,tdir))throw cet::exception("RECO")<<"mu2e::KKTrack: passive material volume extrapolation failure"
+      << " sid " << matxingptr->surfaceId() << " time " << matxingptr->time() << " path " << matxingptr->path() << std::endl;
+    matvolxings_.push_back(matxingptr);
   }
 
   template <class KTRAJ> void KKTrack<KTRAJ>::printFit(std::ostream& ost,int printlevel) const {
