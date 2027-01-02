@@ -99,6 +99,12 @@ cet_build_plugin(LineFinder art::module
       Offline::TrackerGeom
 )
 
+cet_build_plugin(PreTrackTimeCluster art::module
+    REG_SOURCE src/PreTrackTimeCluster_module.cc
+    LIBRARIES REG
+      Offline::RecoDataProducts
+)
+
 cet_build_plugin(SimpleTimeCluster art::module
     REG_SOURCE src/SimpleTimeCluster_module.cc
     LIBRARIES REG
