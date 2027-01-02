@@ -10,6 +10,7 @@
 #include "KinKal/Trajectory/PiecewiseClosestApproach.hh"
 #include "KinKal/Trajectory/SensorLine.hh"
 #include "KinKal/MatEnv/DetMaterial.hh"
+#include "KinKal/Detector/LamellarMaterialScale.hh"
 #include "KinKal/General/TimeDir.hh"
 #include "Offline/DataProducts/inc/SurfaceId.hh"
 #include <algorithm>
@@ -27,7 +28,9 @@ namespace mu2e {
       // construct from a surface, material, intersection, and transverse thickness.
       // Material ionization eloss mode (mpv/moyalmean/bethemean) is configured per-material in
       // TrackerConditions/data/MaterialsList.data (KinKal 3.7.0+); no Offline path-scale correction.
-      KKShellXing(SURFPTR surface, SurfaceId const& sid, MatEnv::DetMaterial const& mat, KinKal::Intersection inter, KTRAJPTR reftraj, double thickness, double tol);
+      // elossrms: relative rms of the ionization loss from a non-uniform material, added to its straggling variance
+      KKShellXing(SURFPTR surface, SurfaceId const& sid, MatEnv::DetMaterial const& mat, KinKal::Intersection inter, KTRAJPTR reftraj, double thickness, double tol,
+          double elossrms=0.0);
       virtual ~KKShellXing() {}
       // clone op for reinstantiation
       KKShellXing(KKShellXing const& rhs) = default;
@@ -55,6 +58,7 @@ namespace mu2e {
       // other accessors
       void setReferenceTrajectoryPtr(KTRAJPTR ptr){ reftrajptr_ = ptr; }
     private:
+      void setMaterial(); // the material xing at the current intersection, with the straggling variance scaled for elossrms_
       SURFPTR surf_; // surface
       SurfaceId sid_; // surface Id
       MatEnv::DetMaterial const& mat_;
@@ -64,19 +68,30 @@ namespace mu2e {
       double thick_; // shell thickness
       double tol_; // tolerance for intersection
       double varscale_; // variance scale, for annealing
+      double elossrms_; // relative rms of the ionization loss from material non-uniformity
       KinKal::Parameters fparams_; // 1st-order parameter change for forwards time
   };
 
   template <class KTRAJ,class SURF> KKShellXing<KTRAJ,SURF>::KKShellXing(SURFPTR surface, SurfaceId const& sid, MatEnv::DetMaterial const& mat, KinKal::Intersection inter,
-      std::shared_ptr<KTRAJ> reftrajptr, double thickness, double tol) :
+      std::shared_ptr<KTRAJ> reftrajptr, double thickness, double tol, double elossrms) :
     surf_(surface), sid_(sid), mat_(mat), inter_(inter), reftrajptr_(reftrajptr), thick_(thickness),tol_(tol),
-    varscale_(1.0)
+    varscale_(1.0), elossrms_(elossrms)
   {
-    if(inter_.good()){
-      // compute the path length
-      double dotprod = std::max(1e-6,std::fabs(inter_.norm_.Dot(inter_.pdir_)));
-      double pathlen = thick_/dotprod;
-      mxings_.emplace_back(mat_, pathlen);
+    setMaterial();
+  }
+
+  template <class KTRAJ,class SURF> void KKShellXing<KTRAJ,SURF>::setMaterial() {
+    mxings_.clear();
+    if(!inter_.good()) return;
+    // compute the path length
+    double dotprod = std::max(1e-6,std::fabs(inter_.norm_.Dot(inter_.pdir_)));
+    double pathlen = thick_/dotprod;
+    mxings_.emplace_back(mat_, pathlen);
+    if(elossrms_ > 0.0){
+      auto im = mat_.ionizationMoments(reftrajptr_->momentum(),pathlen,reftrajptr_->mass());
+      KinKal::LamellarMaterialScale mscale;
+      if(im.var_ > 0.0) mscale.ionization_elossvar_ = 1.0 + elossrms_*elossrms_*im.eloss_*im.eloss_/im.var_;
+      this->setMaterialScale(mscale);
     }
   }
 
@@ -105,15 +120,9 @@ namespace mu2e {
   template <class KTRAJ,class SURF> void KKShellXing<KTRAJ,SURF>::updateState(KinKal::MetaIterConfig const& miconfig,bool first) {
     // reset. This assumes we're off the surface
     fparams_ = KinKal::Parameters();
-    mxings_.clear();
     // check if we are on the surface; if so, create the xing
-    if(inter_.good()){
-      // compute the path length
-      double dotprod = std::max(1e-6,std::fabs(inter_.norm_.Dot(inter_.pdir_)));
-      double pathlen = thick_/dotprod;
-      mxings_.emplace_back(mat_, pathlen);
-      fparams_ = this->parameterChange(varscale_);
-    }
+    setMaterial();
+    if(inter_.good()) fparams_ = this->parameterChange(varscale_);
   }
 
   template <class KTRAJ,class SURF> KinKal::Parameters KKShellXing<KTRAJ,SURF>::params() const {

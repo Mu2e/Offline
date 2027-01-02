@@ -23,6 +23,7 @@ namespace mu2e {
     std::make_pair(SurfaceIdEnum::TT_Back, "TT_Back"),
     std::make_pair(SurfaceIdEnum::TT_Inner, "TT_Inner"),
     std::make_pair(SurfaceIdEnum::TT_Outer, "TT_Outer"),
+    std::make_pair(SurfaceIdEnum::TT_Support, "TT_Support"),
     std::make_pair(SurfaceIdEnum::DS_Front, "DS_Front"),
     std::make_pair(SurfaceIdEnum::DS_Back, "DS_Back"),
     std::make_pair(SurfaceIdEnum::DS_Inner, "DS_Inner"),

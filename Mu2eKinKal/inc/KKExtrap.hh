@@ -27,6 +27,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 namespace mu2e {
   using KinKal::VEC3;
   using KinKal::TimeDir;
@@ -65,15 +66,19 @@ namespace mu2e {
           TimeDir tdir, SupportEntries& entries) const;
       template <class KTRAJ> bool volumeCrossing(KKTrack<KTRAJ>& ktrk, SweepTarget const& tg, KinKal::Intersection const& inter, TimeDir tdir, VolumeStates& volumes) const;
       template <class KTRAJ> bool volumeStop(KKTrack<KTRAJ>& ktrk, VolumeStates& volumes, double time) const;
+      // a time interval the trajectory spends inside tracker support ring ring_
+      struct RingInterval { double begin_ = 0.0, end_ = 0.0; int ring_ = -1; };
+      template <class KTRAJ> std::vector<RingInterval> ringIntervals(KTRAJ const& traj, KKGeom::TrackerSupport const& sup, double time) const;
       // material can only be added on the end piece; false (and the direction ends) if the crossing at 'time' isn't owned by it
       template <class KTRAJ> bool endPieceOwns(KKTrack<KTRAJ>& ktrk, SurfaceId const& sid, double time, TimeDir tdir) const;
       template <class KTRAJ> bool reflect(ExtrapolateSweep& xs, KinKal::ParticleTrajectory<KTRAJ> const& ftraj, TimeDir tdir) const;
       int debug_;
       mutable std::atomic<unsigned> nRangedOut_{0}, nNotTruncated_{0}; // counted in rangeOut, reported by printSummary
+      mutable std::atomic<bool> warnedNoSupport_{false}; // ToTrackerSupport on a geometry without a tracker support model is reported once
       double btol_, intertol_, maxdt_, maxdtstep_, minv_;
       double nearfrac_, crvnearfrac_; // near-miss bounds fractions for material targets (see ExtrapolateSweep), 0 to disable
       double stcovmincos_; // minimum |cos| for the ST foil covariance projection (see SweepTarget::covmincos_)
-      bool backToTracker_, extrapolateOPA_, toTrackerPerimeter_, upstream_, toCRV_;
+      bool backToTracker_, extrapolateOPA_, toTrackerPerimeter_, upstream_, toCRV_, toTrackerSupport_;
       bool toCaloD0_, toCaloD1_, toCaloMaterial_;
       bool localref_; // upstream extrapolated LoopHelix pieces reference t0 and phi0 to their own z (ExtrapolateSweep::setLocalReference)
       // nominal literal like the hard-coded KinKalGeom IPA surface (KinKalGeomMaker::makeDS); TODO: take it from the geometry service.
@@ -81,6 +86,7 @@ namespace mu2e {
       double ipathick_ = 0.511; // ipa thickness (mm)
       static constexpr unsigned maxCrossings_ = 1000; // per sweep, against endless reflection loops
       static constexpr double dsShellMinCos_ = 0.1; // thin-shell approximation: skip near-tangent DS shell crossings
+      static constexpr double supportMinCos_ = 0.1; // as the DS shells; a fitted track crosses the support shell with |cos| above ~0.3
       static constexpr double ipaMinCos_ = 0.1; // as the DS shells; no truth IPA crossing on CE has |cos| < 0.2
       static constexpr double stFoilMinCos_ = 0.02; // no truth foil crossing on CE has |cos| < 0.02; the thin-foil path is then 50x the thickness
   };
@@ -100,6 +106,7 @@ namespace mu2e {
     toTrackerPerimeter_(extrapconfig.ToTrackerPerimeter()),
     upstream_(extrapconfig.Upstream()),
     toCRV_(extrapconfig.ToCRV()),
+    toTrackerSupport_(extrapconfig.ToTrackerSupport()),
     toCaloD0_(extrapconfig.ToCaloD0()),
     toCaloD1_(extrapconfig.ToCaloD1()),
     toCaloMaterial_(extrapconfig.ToCaloMaterial()),
@@ -200,6 +207,30 @@ namespace mu2e {
       tgts.push_back(front);
       auto back = face("TT_Back",trk.backPtr().get());
       tgts.push_back(back);
+    }
+    // passive tracker support outside the straws, both directions: the fit ends at the last straw, inside it. The rings and the rest
+    // of the support are crossed on separate cylinders, so that each material crossing starts its own trajectory piece
+    if(toTrackerSupport_ && !kkg_h->tracker()->support() && !warnedNoSupport_.exchange(true))
+      std::cout << "mu2e::KKExtrap WARNING: ToTrackerSupport is set, but KinKalGeom has no tracker support model for this geometry; the support is skipped" << std::endl;
+    if(toTrackerSupport_ && kkg_h->tracker()->support()){
+      auto const& sup = *kkg_h->tracker()->support();
+      for(auto const& cyl : {sup.ringSurface_,sup.surface_}){
+        SweepTarget tg;
+        tg.effect_ = cyl == sup.ringSurface_ ? SweepTarget::trksupport : SweepTarget::cylshell;
+        tg.reach_ = SweepTarget::radial;
+        tg.sid_ = sup.sid_;
+        tg.surf_ = cyl.get();
+        tg.cyl_ = cyl;
+        tg.mat_ = &*kkmat_h->material(sup.material_);
+        tg.thick_ = sup.thickness_;
+        tg.elossrms_ = sup.elossRms_;
+        tg.trksupport_ = &sup;
+        tg.ringmat_ = &*kkmat_h->material(sup.ringMaterial_);
+        tg.mincos_ = std::max(minv_,supportMinCos_);
+        tg.rmax_ = sup.surface_->radius() + 0.5*sup.thickness_;
+        tg.nearfrac_ = nearfrac_;
+        tgts.push_back(tg);
+      }
     }
     // upstream: IPA, ST foils, TSDA (ends the sweep), OPA, and optionally the tracker entrance after a reflection
     if(updir && upstream_){
@@ -536,7 +567,7 @@ namespace mu2e {
     switch(tg.effect_) {
       case SweepTarget::cylshell:
       case SweepTarget::ipashell: {
-        auto shell = std::make_shared<KKShellXing<KTRAJ,KinKal::Cylinder>>(tg.cyl_,tg.sid_,*tg.mat_,inter,reftrajptr,tg.thick_,intertol_);
+        auto shell = std::make_shared<KKShellXing<KTRAJ,KinKal::Cylinder>>(tg.cyl_,tg.sid_,*tg.mat_,inter,reftrajptr,tg.thick_,intertol_,tg.elossrms_);
         if(!near && rangesOut(*shell,tdir)) return rangeOut(ktrk,tg,inter);
         if(tg.effect_ == SweepTarget::cylshell) ktrk.addMaterialCylXing(shell,tdir);
         else ktrk.addIPAXing(shell,tdir);
@@ -559,6 +590,34 @@ namespace mu2e {
         auto shell = std::make_shared<KKShellXing<KTRAJ,KinKal::Rectangle>>(tg.rect_,tg.sid_,*tg.mat_,inter,reftrajptr,thick,intertol_);
         if(!near && rangesOut(*shell,tdir)) return rangeOut(ktrk,tg,inter);
         ktrk.addCRVXing(shell,tdir);
+        return true;
+      }
+      case SweepTarget::trksupport: {
+        // the rings the trajectory passes through around this crossing (ringIntervals), as one volume crossing with their summed path, placed here
+        if(near) return true;
+        auto const segs = ringIntervals(*reftrajptr,*tg.trksupport_,inter.time_);
+        double const speed = reftrajptr->speed(inter.time_);
+        double path(0.0);
+        for(auto const& seg : segs) path += (seg.end_ - seg.begin_)*speed;
+        if(path <= intertol_) return true;
+        int const first = tdir == TimeDir::forwards ? segs.front().ring_ : segs.back().ring_;
+        auto xing = std::make_shared<KKVolumeXing<KTRAJ>>(SurfaceId(SurfaceIdEnum::TT_Support,first+1),*tg.ringmat_,inter,reftrajptr,path,tdir);
+        auto const veff = xing->volumeEffects();
+        if(tdir == TimeDir::forwards && veff.range >= 0.0){
+          // where the path in the rings, in time order, reaches the range
+          double left = veff.range/speed, tstop = segs.back().end_;
+          for(auto const& seg : segs){
+            if(seg.end_ - seg.begin_ >= left){ tstop = seg.begin_ + left; break; }
+            left -= seg.end_ - seg.begin_;
+          }
+          auto const& ftraj = ktrk.fitTraj();
+          KinKal::Intersection stop(inter);
+          stop.time_ = std::clamp(tstop,ftraj.range().begin(),ftraj.range().end());
+          stop.pos_ = ftraj.position3(stop.time_);
+          stop.pdir_ = ftraj.direction(stop.time_);
+          return rangeOut(ktrk,tg,stop);
+        }
+        ktrk.addMaterialVolumeXing(xing,tdir);
         return true;
       }
       case SweepTarget::record:
@@ -648,6 +707,63 @@ namespace mu2e {
     }
     ktrk.addMaterialVolumeXing(xing,tdir);
     return true;
+  }
+
+  // The passage through the support rings of a trajectory crossing the ring cylinder at 'time': from where it entered the radial span of the
+  // rings to where it leaves it, or to midway to a neighbouring crossing of the cylinder, which owns the rest. Walked along the trajectory in
+  // steps well below the ring width, each ring boundary found by bisection. Returns the intervals inside a ring, in time order.
+  template <class KTRAJ> std::vector<KKExtrap::RingInterval> KKExtrap::ringIntervals(KTRAJ const& traj, KKGeom::TrackerSupport const& sup, double time) const {
+    static constexpr double step = 2.0; // mm
+    static constexpr double maxPath = 3000.0; // mm along the trajectory in each direction; only a looper inside the span goes further
+    static constexpr int nBisect = 30;
+    double const dt = step/traj.speed(time);
+    double const rcyl = sup.ringSurface_->radius();
+    auto rho = [&traj](double t){ return traj.position3(t).Rho(); };
+    auto ringAt = [&traj,&sup](double t){ return sup.ringAt(traj.position3(t)); };
+    // the time between ta and tb where pred changes, pred(ta) != pred(tb)
+    auto bisect = [](double ta, double tb, auto const& pred){
+      bool const pa = pred(ta);
+      for(int i = 0; i < nBisect; ++i){
+        double const tm = 0.5*(ta + tb);
+        if(pred(tm) == pa) ta = tm; else tb = tm;
+      }
+      return 0.5*(ta + tb);
+    };
+    double lim[2] = {time,time};
+    for(int idir = 0; idir < 2; ++idir){
+      double const sgn = idir == 0 ? -1.0 : 1.0;
+      bool const outside = rho(time + 0.5*sgn*dt) > rcyl; // the side of the cylinder the trajectory is on, leaving the crossing this way
+      double t = time;
+      for(int istep = 0; istep*step < maxPath; ++istep){
+        double const tn = t + sgn*dt;
+        double const r = rho(tn);
+        lim[idir] = tn;
+        if(r <= sup.rmin_ || r >= sup.rmax_) break;
+        if((r > rcyl) != outside){
+          lim[idir] = 0.5*(time + bisect(t,tn,[&rho,rcyl](double tt){ return rho(tt) > rcyl; }));
+          break;
+        }
+        t = tn;
+      }
+    }
+    std::vector<RingInterval> segs;
+    int const nstep = std::max(1,static_cast<int>(std::ceil((lim[1] - lim[0])/dt)));
+    double const h = (lim[1] - lim[0])/nstep;
+    double ta = lim[0];
+    int ra = ringAt(ta);
+    if(ra >= 0) segs.push_back({ta,ta,ra});
+    for(int istep = 1; istep <= nstep; ++istep){
+      double const tb = lim[0] + istep*h;
+      int const rb = ringAt(tb);
+      if((ra >= 0) != (rb >= 0)){
+        double const tx = bisect(ta,tb,[&ringAt](double tt){ return ringAt(tt) >= 0; });
+        if(rb >= 0) segs.push_back({tx,tx,rb});
+        else segs.back().end_ = tx;
+      }
+      ta = tb; ra = rb;
+    }
+    if(ra >= 0) segs.back().end_ = lim[1];
+    return segs;
   }
 
   // A particle that entered a volume forwards and stops before the next crossing (or before the sweep ends at time) ranges out where it stops.

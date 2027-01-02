@@ -16,6 +16,7 @@ namespace mu2e {
       enum enum_type {
         unknown =-1,
         TT_Front=0, TT_Mid, TT_Back, TT_Inner, TT_Outer, // tracker VD equivalents
+        TT_Support, // passive tracker support (rings, plates, beams) between the straws and TT_Outer
         DS_Front=80, DS_Back, DS_Inner, DS_Outer,
         IPA_Legacy, //introduced for backwards compatibility with MDS1
         DS_CryoInner, DS_CryoOuter, DS_ShieldInner, DS_ShieldOuter, DS_Coil,
@@ -44,7 +45,7 @@ namespace mu2e {
         EMC_Disk_0_InnerRing=322, EMC_Disk_1_InnerRing // calorimeter case inner rings (index 0,1 = Al via case front, hole; 2,3 = CF ring via its inner radius, case front; 4 = Al via CF ring inner radius)
       };
       // Update this counter whenever you add/remove surface IDs from the enum above.
-      static constexpr std::size_t nSurfaceIds = 77;
+      static constexpr std::size_t nSurfaceIds = 78;
       static std::string const& typeName();
       static std::map<enum_type,std::string> const& names();
   };
