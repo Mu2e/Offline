@@ -72,6 +72,21 @@ namespace mu2e {
     throw cet::exception("RECO")<<"mu2e::KalSegment: no trajectory specified in flag" << std::endl;
   }
 
+  KinKal::Ray KalSegment::linearize(TrkFitFlag const& flag) const {
+    // convert to the appropriate parameterization.
+    if(flag.hasAllProperties(TrkFitFlag::KKLoopHelix)) {
+      auto lh = loopHelix();
+      return lh.linearize(timeRange().mid());
+    } else if(flag.hasAllProperties(TrkFitFlag::KKCentralHelix)) {
+      auto ch = centralHelix();
+      return ch.linearize(timeRange().mid());
+    } else if (flag.hasAllProperties(TrkFitFlag::KKLine)) {
+      auto kl = kinematicLine();
+      return kl.linearize(timeRange().mid());
+    }
+    throw cet::exception("RECO")<<"mu2e::KalSegment: no trajectory specified in flag" << std::endl;
+  }
+
   // deprecated legacy functions, these should be removed FIXME
 
   HelixVal KalSegment::helix() const {

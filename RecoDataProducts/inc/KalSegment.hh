@@ -49,6 +49,8 @@ namespace mu2e {
     double t0Val(TrkFitFlag const& flag = TrkFitFlag(TrkFitFlag::KKLoopHelix)) const;// this will give the local segment's t0, interpreted for the given trajectory type,  which is not necessarily the same as the track t0
     double t0Var(TrkFitFlag const& flag) const;
     KinKal::VEC3 const& bnom() const { return _bnom; }
+    // linear approximation to the motion
+    KinKal::Ray linearize(TrkFitFlag const& flag) const;
     double _tmin, _tmax; // time range
 // main payload is the particle state estimate.  this includes all the kinematic information to
 // interpret as anything else.  BField is needed to interpret geometrically

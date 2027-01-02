@@ -158,7 +158,7 @@ TrkReco: { @table::TrkReco
     # tight selection at tracker front
     SelectReflections: {
       module_type : SelectReflections
-      MaxDeltaT : 5 # ns
+      MaxDeltaT : 8 # ns
       MaxDeltaP : 10 # MeV
       Selector : @local::TrkReco.TrkSel
       SelectBestPair : "NActive" # select pair with highest # of active hits
