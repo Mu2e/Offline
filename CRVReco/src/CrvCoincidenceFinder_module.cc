@@ -494,7 +494,7 @@ namespace mu2e
 
       //some values we want to store for the cluster
       std::array<size_t, CRVId::nSidesPerBar> sideHits{0,0};
-      std::array<float, CRVId::nSidesPerBar>  sidePEs{0,0};
+      std::array<double, CRVId::nSidesPerBar> sidePEsTmp{0,0};
       std::array<double, CRVId::nSidesPerBar> sideTimes{0,0};
       std::array<double, CRVId::nSidesPerBar> sideTimesMin{0,0};
       std::array<double, CRVId::nSidesPerBar> sideTimesMax{0,0};
@@ -506,14 +506,15 @@ namespace mu2e
         int side=hit->_SiPM%CRVId::nSidesPerBar;
 
         sideHits[side]++;
-        sidePEs[side]+=hit->_PEs;
+        sidePEsTmp[side]+=hit->_PEs;
         sideTimes[side]+=hit->_time*hit->_PEs; //PE-weighted times
         if(sideHits[side]==1) {sideTimesMin[side]=hit->_time; sideTimesMax[side]=hit->_time;}
         if(sideTimesMin[side]>hit->_time) sideTimesMin[side]=hit->_time;
         if(sideTimesMax[side]<hit->_time) sideTimesMax[side]=hit->_time;
       }
-      if(sidePEs[0]>0) sideTimes[0]/=sidePEs[0]; //find avg PE-weighted time by dividing by total PEs
-      if(sidePEs[1]>0) sideTimes[1]/=sidePEs[1];
+      if(sidePEsTmp[0]>0) sideTimes[0]/=sidePEsTmp[0]; //find avg PE-weighted time by dividing by total PEs
+      if(sidePEsTmp[1]>0) sideTimes[1]/=sidePEsTmp[1];
+      std::array<float, CRVId::nSidesPerBar> sidePEs{(float)sidePEsTmp[0],(float)sidePEsTmp[1]};
 
       bool hitPosAndTimeCalculated=false;
       double avgHitTime=0.0;
@@ -617,50 +618,40 @@ namespace mu2e
   //remove hits below the threshold and separate into both readout sides
   void CrvCoincidenceFinder::filterHits(const std::vector<CrvHit> &hits, std::list<CrvHit> &hitsFiltered, unsigned int readoutSide)
   {
-    std::vector<CrvHit>::const_iterator iterHit;
-    for(iterHit=hits.begin(); iterHit!=hits.end(); ++iterHit)
+    //distribute pointers to hits into a map of layers and counter (within a layer) so that they can be easily found later
+    std::map<std::pair<int,int>, std::vector<const CrvHit*>> counterHits;  //key is layer,counter within layer
+    for(const CrvHit &hit : hits)
     {
-      int    SiPM=iterHit->_SiPM;
-      if(SiPM%CRVId::nSidesPerBar!=readoutSide) continue;  //not the readout side we are looking for
+      if(hit._SiPM%CRVId::nSidesPerBar==readoutSide) counterHits[{hit._layer,hit._counter}].push_back(&hit);
+    }
 
-      int    layer=iterHit->_layer;
-      int    counter=iterHit->_counter;  //counter number in one layer counted from the beginning of the counter type
-      double time=iterHit->_time;
+    //loop over all hits and check if they satisfy the filter conditions
+    for(const CrvHit &hit : hits)
+    {
+      if(hit._SiPM%CRVId::nSidesPerBar!=readoutSide) continue;  //not the readout side we are looking for
 
-      int    PEthreshold=iterHit->_PEthreshold;
-      double maxTimeDifferenceAdjacentPulses=iterHit->_maxTimeDifferenceAdjacentPulses;
+      //find all hits of the counter and add the PEs of all hits that occur within maxTimeDifferenceAdjacentPulses around the current hit
+      auto sumPEs = [&hit,&counterHits](int counter)
+      {
+        double PEs=0;
+        auto counterIter=counterHits.find({hit._layer,counter});
+        if(counterIter==counterHits.end()) return PEs;
+        for(const CrvHit *counterHit : counterIter->second)  //loop over all hits of this counter
+        {
+          if(fabs(counterHit->_time-hit._time)<=hit._maxTimeDifferenceAdjacentPulses) PEs+=counterHit->_PEs;
+        }
+        return PEs;
+      };
 
       //check other SiPM and the SiPMs at the adjacent counters
-      double PEs_thisCounter=0;
-      double PEs_adjacentCounter1=0;
-      double PEs_adjacentCounter2=0;
-      std::vector<CrvHit>::const_iterator iterHitAdjacent;
-      for(iterHitAdjacent=hits.begin(); iterHitAdjacent!=hits.end(); ++iterHitAdjacent)
-      {
-        //use hits of the same readout side only
-        if(iterHitAdjacent->_SiPM%CRVId::nSidesPerBar!=readoutSide) continue;
-
-        //use hits of the same layer only
-        if(iterHitAdjacent->_layer!=layer) continue;
-
-        //use hits within a certain time window only
-        if(fabs(iterHitAdjacent->_time-time)>maxTimeDifferenceAdjacentPulses) continue;
-
-        //collect all PEs of this and the adjacent counters
-        int counterDiff=iterHitAdjacent->_counter-counter;
-        if(counterDiff==0) PEs_thisCounter+=iterHitAdjacent->_PEs;   //add PEs from the same counter (i.e. the "other" SiPM),
-                                                                     //if the "other" hit is within a certain time window (5ns)
-                                                                     //this will include PEs from the current pulse
-        if(counterDiff==-1) PEs_adjacentCounter1+=iterHitAdjacent->_PEs;  //add PEs from an adjacent counter,
-                                                                          //if these hits are within a certain time window (5ns)
-        if(counterDiff==1) PEs_adjacentCounter2+=iterHitAdjacent->_PEs;   //add PEs from an adjacent counter,
-                                                                          //if these hits are within a certain time window (5ns)
-      }
+      double PEs_thisCounter=sumPEs(hit._counter); //this hit and hit at other SiPM
+      double PEs_adjacentCounter1=sumPEs(hit._counter-1);
+      double PEs_adjacentCounter2=sumPEs(hit._counter+1);
 
       //if the number of PEs of this hit (plus the number of PEs of the same or one of the adjacent counter, if their time
       //difference is small enough) is above the PE threshold, add this hit to vector of filtered hits
-      if(PEs_thisCounter+PEs_adjacentCounter1>=PEthreshold || PEs_thisCounter+PEs_adjacentCounter2>=PEthreshold)
-         hitsFiltered.push_back(*iterHit);
+      if(PEs_thisCounter+PEs_adjacentCounter1>=hit._PEthreshold || PEs_thisCounter+PEs_adjacentCounter2>=hit._PEthreshold)
+         hitsFiltered.push_back(hit);
     }
   } //end filter hits
 
@@ -668,58 +659,52 @@ namespace mu2e
   void CrvCoincidenceFinder::findClusters(std::list<CrvHit> &hits, std::vector<std::vector<CrvHit> > &clusters,
                                           double clusterMaxTimeDifference, bool combineOppositeSides, double timeDifferenceOppositeSides)
   {
+    //sort hits by time
+    hits.sort([](const CrvHit &a, const CrvHit &b){return a._time<b._time;});
+
+    //in the loops below, stop comparing hits if a hit is reached that is farther away than the largestTimeDifference
+    double largestTimeDifference = clusterMaxTimeDifference;
+    if(combineOppositeSides) largestTimeDifference+=timeDifferenceOppositeSides;
+
     while(!hits.empty()) //run through clustering processes until all hits are distributed into clusters
     {
-      clusters.resize(clusters.size()+1); //add a new cluster
+      //start a new cluster
+      clusters.resize(clusters.size()+1);
       std::vector<CrvHit> &cluster = clusters.back();
 
-      //need to loop several times to check the unused hits until the cluster size remains stable
-      size_t lastClusterSize=0;
-      do
-      {
-        lastClusterSize=cluster.size();
+      //start this new cluster with the earliest hit that still remains in the list
+      cluster.push_back(hits.front());
+      hits.pop_front(); //this hit needs to be removed from the list of hits
 
-        for(auto hitsIter=hits.begin(); hitsIter!=hits.end(); )
+      //compare each newly added hit to the cluster with any unused hit to check if it satisfies the time and distance conditions
+      for(size_t i=0; i<cluster.size(); ++i) //the loop ends if no new hit was added
+      {
+        //get a newly added hit
+        const CrvHit clusterHit = cluster[i];  //vector may be reallocated by later push_backs, so a reference would become invalid
+        for(auto hitsIter=hits.begin(); hitsIter!=hits.end() && hitsIter->_time<clusterHit._time+largestTimeDifference;) //no need to check hits that are
+                                                                                                                         //later than largestTimeDiff
+                                                                                                                         //past the clusterHit
         {
-          if(cluster.empty())
-          {
-            //first element of current cluster
-            //gets moved from list of hits to the current cluster
-            cluster.push_back(*hitsIter);
-            hitsIter=hits.erase(hitsIter);
-          }
-          else
-          {
-            //check whether current hit satisfies time and distance condition w.r.t. to any hit of current cluster
-            bool erasedHit=false;
-            for(auto clusterIter=cluster.begin(); clusterIter!=cluster.end(); ++clusterIter)
-            {
-              double maxDistance = std::max(hitsIter->_maxDistance,clusterIter->_maxDistance);
+              double maxDistance = std::max(hitsIter->_maxDistance,clusterHit._maxDistance);
               double maxTimeDifference = clusterMaxTimeDifference;
               if(combineOppositeSides)
               {
-                if((hitsIter->_SiPM%CRVId::nSidesPerBar)!=(clusterIter->_SiPM%CRVId::nSidesPerBar)) //both hits are at opposite sides --> use additional time difference
+                if((hitsIter->_SiPM%CRVId::nSidesPerBar)!=(clusterHit._SiPM%CRVId::nSidesPerBar)) //both hits are at opposite sides
+                                                                                                  // --> use additional time difference
                   maxTimeDifference+=timeDifferenceOppositeSides;
               }
-              if((std::fabs(hitsIter->_x-clusterIter->_x)<=maxDistance) &&
-                 (std::fabs(hitsIter->_time-clusterIter->_time)<maxTimeDifference))
+              if((std::fabs(hitsIter->_x-clusterHit._x)<=maxDistance) &&
+                 (std::fabs(hitsIter->_time-clusterHit._time)<maxTimeDifference))
               {
                 //this hit satisfied the conditions
                 //move it from list of hits to the current cluster
                 cluster.push_back(*hitsIter);
-                hitsIter=hits.erase(hitsIter);
-                erasedHit=true;
-                break;  //no need for more comparisons with other hits in current cluster, go to the next hit in list of hits
+                hitsIter=hits.erase(hitsIter);  //moves the iter to the next unused hit
               }
-            } //loop over all hits in the cluster (for comparison with current hit)
+              else ++hitsIter; //move iter to the next unused hit
 
-            if(!erasedHit) ++hitsIter;
-
-          } //cluster not empty
         } //loop over all undistributed hits
-
-      } while(lastClusterSize!=cluster.size()); //loop until cluster does not change anymore
-
+      } //loop over all of the cluster (hits get added while looping)
     } //loop until all hits in list of hits are distributed into clusters
   } //end finder clusters
 
@@ -731,14 +716,21 @@ namespace mu2e
   void CrvCoincidenceFinder::addOppositeSidePulses(const std::vector<CrvHit> &candidates, std::vector<std::vector<CrvHit> > &clusters,
                                                    double maxTimeDifference)
   {
-    std::set<art::Ptr<CrvRecoPulse> > clusteredPulses;
+    //first find all pulses that are part of a cluster, all counter/sides present in each cluster,
+    //and the pulse times of each cluster sorted by counter/side
+    std::set<art::Ptr<CrvRecoPulse> > clusteredPulses;  //all pulses that are part of a cluster
     std::vector<std::set<std::pair<unsigned int,size_t> > > clusterSides(clusters.size());  //(counter, side) present in each cluster
+    std::map<std::pair<unsigned int,size_t>, std::vector<std::pair<size_t,double> > > firstPulses;  //key: counter, side
+                                                                                                    //value: cluster, time of pulses of a cluster
     for(size_t iCluster=0; iCluster<clusters.size(); ++iCluster)
     {
       for(const auto &hit : clusters[iCluster])
       {
         clusteredPulses.insert(hit._crvRecoPulse);
-        clusterSides[iCluster].emplace(hit._crvRecoPulse->GetScintillatorBarIndex().asUint(), hit._SiPM%CRVId::nSidesPerBar);
+        std::pair<unsigned int,size_t> counterSide(hit._crvRecoPulse->GetScintillatorBarIndex().asUint(), hit._SiPM%CRVId::nSidesPerBar);
+        clusterSides[iCluster].insert(counterSide);
+        if(hit._crvRecoPulse->GetSequenceIndex()==0) firstPulses[counterSide].emplace_back(iCluster,hit._time); //exclude pulses that are not the
+                                                                                                                //first of a waveform (TODO?)
       }
     }
 
@@ -747,35 +739,35 @@ namespace mu2e
     for(const auto &candidate : candidates)
     {
       if(clusteredPulses.count(candidate._crvRecoPulse)>0) continue;  //already part of a cluster
-      if(candidate._crvRecoPulse->GetSequenceIndex()>0) continue;     //not the first pulse of its waveform
+      if(candidate._crvRecoPulse->GetSequenceIndex()>0) continue;     //not the first pulse of its waveform (TODO?)
 
       auto side=candidate._SiPM%CRVId::nSidesPerBar;
       unsigned int counter=candidate._crvRecoPulse->GetScintillatorBarIndex().asUint();
-      size_t bestCluster=clusters.size();
-      double bestTimeDifference=maxTimeDifference;
-      for(size_t iCluster=0; iCluster<clusters.size(); ++iCluster)
+      size_t bestCluster=clusters.size(); //just the initial value
+      double bestTimeDifference=maxTimeDifference; //just the initial value
+      auto oppositePulses=firstPulses.find({counter,1-side});  //first pulses at the opposite readout side of the same counter
+      if(oppositePulses==firstPulses.end()) continue;
+
+      //for this unclustered pulse, loop through all clustered pulses at the opposite side of the counter
+      for(const auto &[iCluster,time] : oppositePulses->second)
       {
         if(clusterSides[iCluster].count({counter,side})>0) continue;  //this side of the counter is already in the cluster
-        for(const auto &hit : clusters[iCluster])
+        double timeDifference=std::fabs(time-candidate._time);
+        if(timeDifference<bestTimeDifference)  //needs to be smaller than maxTimeDifference (reason for initial value)
         {
-          if(hit._SiPM%CRVId::nSidesPerBar==side) continue;   //need the opposite readout side
-          if(hit._crvRecoPulse->GetScintillatorBarIndex().asUint()!=counter) continue;  //of the same counter
-          if(hit._crvRecoPulse->GetSequenceIndex()>0) continue;  //first pulses only
-          double timeDifference=std::fabs(hit._time-candidate._time);
-          if(timeDifference<bestTimeDifference)
-          {
-            bestTimeDifference=timeDifference;
-            bestCluster=iCluster;
-          }
+          bestTimeDifference=timeDifference;
+          bestCluster=iCluster;
         }
       }
       if(bestCluster==clusters.size()) continue;
 
+      //found a matching cluster for which this candidate can be used
       auto key=std::make_tuple(bestCluster,counter,candidate._SiPM);
       auto iter=selected.find(key);
       if(iter==selected.end() || bestTimeDifference<iter->second.second) selected[key]={&candidate,bestTimeDifference};
     }
 
+    //add all unclustered pulses for which a matching cluster was found to the cluster
     for(const auto &[key,choice] : selected) clusters[std::get<0>(key)].push_back(*choice.first);
   }
 
@@ -823,34 +815,73 @@ namespace mu2e
       }
     }
 
+    //sort hits in each layer by time
+    for(auto &layer: hitsLayers)
+    {
+      std::sort(layer.begin(),layer.end(),[](const CrvHit &a, const CrvHit &b){return a._time<b._time;});
+    }
+
+    //maximum allowed time difference for all input hits
+    //(sectors within a sector type can potentially have different maxTimeDifferences - find the largest for the filter below to accommodate all hits)
+    const double maxTimeDifference = std::max_element(hits.begin(),hits.end(),
+                                     [](const CrvHit &a, const CrvHit &b){return a._maxTimeDifference<b._maxTimeDifference;})->_maxTimeDifference;
+
+    //for the loops below, start the loops for layers 1/2/3 only at hits that are maxTimeDifference before the hit time of layer 0
+    //and end the loops for layers 1/2/3 after hits that are maxTimeDifference after the hit time of layer 0
+    //otherwise, too many combinations have to be tested
+    auto iterBegin = [maxTimeDifference](std::vector<CrvHit> &layerHits, double layer0Time)
+                     {
+                       return std::lower_bound(layerHits.begin(),layerHits.end(),layer0Time,
+                                               [maxTimeDifference](const CrvHit &hit, double layer0Time){return hit._time<layer0Time-maxTimeDifference;});
+                     };
+    auto iterEnd = [maxTimeDifference](const std::vector<CrvHit> &layerHits, std::vector<CrvHit>::const_iterator iter, double layer0Time)
+                   {
+                     return iter!=layerHits.end() && iter->_time<=layer0Time+maxTimeDifference;
+                   };
+
+    //for the 3/4 and 4/4 coincidences in the loops below, first test layers 0/1 (and 1/2 for the 4/4 coincidence)
+    //if their hits satisfy the slope conditions. otherwise there is no need to loop over the other layers.
+    //loosest min slope condition of all hits (hits could come from different sectors and can have different limits)
+    const double minSlope = std::min_element(hits.begin(),hits.end(),
+                            [](const CrvHit &a, const CrvHit &b){return a._minSlope < b._minSlope;})->_minSlope;
+    //loosest max slope condition of all hits (hits could come from different sectors and can have different limits)
+    const double maxSlope = std::max_element(hits.begin(),hits.end(),
+                            [](const CrvHit &a, const CrvHit &b){return a._maxSlope < b._maxSlope;})->_maxSlope;
+    //check if the slope of the hits from layers 0/1 or 1/2 are within minSlope and maxSlope
+    auto slopeCheck = [&](const std::vector<CrvHit>::iterator &a, const std::vector<CrvHit>::iterator &b)
+    {
+      double slope=(b->_x-a->_x)/(b->_y-a->_y);
+      return slope>=minSlope && slope<=maxSlope;
+    };
+
     //***************************************************
     //find coincidences using 2/4 coincidence requirement
     if(minCoincidenceLayers==2)
     {
       std::vector<CrvHit>::iterator layerIterators[2];
 
-      for(int layer1=0; layer1<4; ++layer1)
-      for(int layer2=layer1+1; layer2<4; ++layer2)
+      for(int layer0=0; layer0<4; ++layer0)
+      for(int layer1=layer0+1; layer1<4; ++layer1)
       {
+        std::vector<CrvHit> &layer0Hits=hitsLayers[layer0];
         std::vector<CrvHit> &layer1Hits=hitsLayers[layer1];
-        std::vector<CrvHit> &layer2Hits=hitsLayers[layer2];
+        std::vector<CrvHit>::iterator layer0Iter;
         std::vector<CrvHit>::iterator layer1Iter;
-        std::vector<CrvHit>::iterator layer2Iter;
 
         //it will loop only, if both layers have hits
         //loops will exit, if all three hits require a 3/4 or 4/4 coincidence
-        for(layer1Iter=layer1Hits.begin(); layer1Iter!=layer1Hits.end(); ++layer1Iter)
-        for(layer2Iter=layer2Hits.begin(); layer2Iter!=layer2Hits.end(); ++layer2Iter)
+        for(layer0Iter=layer0Hits.begin(); layer0Iter!=layer0Hits.end(); ++layer0Iter)
+        for(layer1Iter=iterBegin(layer1Hits,layer0Iter->_time); iterEnd(layer1Hits,layer1Iter,layer0Iter->_time); ++layer1Iter)
         {
-          if(layer1Iter->_coincidenceLayers>2 && layer2Iter->_coincidenceLayers>2) continue; //all hits require at least a 3/4 coincidence
+          if(layer0Iter->_coincidenceLayers>2 && layer1Iter->_coincidenceLayers>2) continue; //all hits require at least a 3/4 coincidence
 
           //add all both hits into one array
-          layerIterators[0]=layer1Iter;
-          layerIterators[1]=layer2Iter;
+          layerIterators[0]=layer0Iter;
+          layerIterators[1]=layer1Iter;
           if(checkCombination(layerIterators,2))
           {
+            coincidenceHitSet.insert(layer0Iter);
             coincidenceHitSet.insert(layer1Iter);
-            coincidenceHitSet.insert(layer2Iter);
           }
         }
       }
@@ -862,34 +893,35 @@ namespace mu2e
     {
       std::vector<CrvHit>::iterator layerIterators[3];
 
-      for(int layer1=0; layer1<4; ++layer1)
+      for(int layer0=0; layer0<4; ++layer0)
+      for(int layer1=layer0+1; layer1<4; ++layer1)
       for(int layer2=layer1+1; layer2<4; ++layer2)
-      for(int layer3=layer2+1; layer3<4; ++layer3)
       {
+        std::vector<CrvHit> &layer0Hits=hitsLayers[layer0];
         std::vector<CrvHit> &layer1Hits=hitsLayers[layer1];
         std::vector<CrvHit> &layer2Hits=hitsLayers[layer2];
-        std::vector<CrvHit> &layer3Hits=hitsLayers[layer3];
+        std::vector<CrvHit>::iterator layer0Iter;
         std::vector<CrvHit>::iterator layer1Iter;
         std::vector<CrvHit>::iterator layer2Iter;
-        std::vector<CrvHit>::iterator layer3Iter;
 
         //it will loop only, if all 3 layers have hits
         //loops will exit, if all three hits require a 4/4 coincidence
-        for(layer1Iter=layer1Hits.begin(); layer1Iter!=layer1Hits.end(); ++layer1Iter)
-        for(layer2Iter=layer2Hits.begin(); layer2Iter!=layer2Hits.end(); ++layer2Iter)
-        for(layer3Iter=layer3Hits.begin(); layer3Iter!=layer3Hits.end(); ++layer3Iter)
+        for(layer0Iter=layer0Hits.begin(); layer0Iter!=layer0Hits.end(); ++layer0Iter)
+        for(layer1Iter=iterBegin(layer1Hits,layer0Iter->_time); iterEnd(layer1Hits,layer1Iter,layer0Iter->_time); ++layer1Iter)
+        if(slopeCheck(layer0Iter,layer1Iter))   //only loop over layer2, if hits of layers 0/1 satisfy slope condition
+        for(layer2Iter=iterBegin(layer2Hits,layer0Iter->_time); iterEnd(layer2Hits,layer2Iter,layer0Iter->_time); ++layer2Iter)
         {
-          if(layer1Iter->_coincidenceLayers>3 && layer2Iter->_coincidenceLayers>3 && layer3Iter->_coincidenceLayers>3) continue; //all hits require at 4/4 coincidence
+          if(layer0Iter->_coincidenceLayers>3 && layer1Iter->_coincidenceLayers>3 && layer2Iter->_coincidenceLayers>3) continue; //all hits require at 4/4 coincidence
 
           //add all 3 hits into one array
-          layerIterators[0]=layer1Iter;
-          layerIterators[1]=layer2Iter;
-          layerIterators[2]=layer3Iter;
+          layerIterators[0]=layer0Iter;
+          layerIterators[1]=layer1Iter;
+          layerIterators[2]=layer2Iter;
           if(checkCombination(layerIterators,3))
           {
+            coincidenceHitSet.insert(layer0Iter);
             coincidenceHitSet.insert(layer1Iter);
             coincidenceHitSet.insert(layer2Iter);
-            coincidenceHitSet.insert(layer3Iter);
           }
         }
       }
@@ -912,9 +944,11 @@ namespace mu2e
 
       //it will loop only, if all 4 layers have hits
       for(layer0Iter=layer0Hits.begin(); layer0Iter!=layer0Hits.end(); ++layer0Iter)
-      for(layer1Iter=layer1Hits.begin(); layer1Iter!=layer1Hits.end(); ++layer1Iter)
-      for(layer2Iter=layer2Hits.begin(); layer2Iter!=layer2Hits.end(); ++layer2Iter)
-      for(layer3Iter=layer3Hits.begin(); layer3Iter!=layer3Hits.end(); ++layer3Iter)
+      for(layer1Iter=iterBegin(layer1Hits,layer0Iter->_time); iterEnd(layer1Hits,layer1Iter,layer0Iter->_time); ++layer1Iter)
+      if(slopeCheck(layer0Iter,layer1Iter))   //only loop over layer2, if hits of layers 0/1 satisfy slope condition
+      for(layer2Iter=iterBegin(layer2Hits,layer0Iter->_time); iterEnd(layer2Hits,layer2Iter,layer0Iter->_time); ++layer2Iter)
+      if(slopeCheck(layer1Iter,layer2Iter))   //only loop over layer3, if hits of layers 1/2 satisfy slope condition
+      for(layer3Iter=iterBegin(layer3Hits,layer0Iter->_time); iterEnd(layer3Hits,layer3Iter,layer0Iter->_time); ++layer3Iter)
       {
         //add all 4 hits into one array
         layerIterators[0]=layer0Iter;

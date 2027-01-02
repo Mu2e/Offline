@@ -75,6 +75,7 @@ BEGIN_PROLOG
                                         //e.g. 1.587 for a leading edge at 10% pulse height
       samplesBefore             : 4     //samples before the peak included in fit
       samplesAfter              : 3     //samples after the peak included in fit (less to avoid hidden pulses from reflections)
+                                        //the actual fit removes one additional sample on each side
       useTimeOffsetDB           : true   //applies time offsets from the DB
       timeOffsetScale           : 1.0    //scale factor for the time offsets from the database
                                          //examples:

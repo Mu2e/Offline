@@ -59,7 +59,7 @@ namespace mu2e
       fhicl::Atom<double>      histMinPedestal{Name("histMinPedestal"), Comment("start range of pedestal histogram"), 1950.0};
       fhicl::Atom<double>      histMaxPedestal{Name("histMaxPedestal"), Comment("end range of pedestal histogram"), 2150.0};
       fhicl::Atom<double>      histMaxPulseArea{Name("histMaxPulseArea"), Comment("end range of pulseArea histogram"), 3000.0};
-      fhicl::Atom<double>      histMaxPulseHeight{Name("histMaxPulseHeight"), Comment("end range of pulseArea histogram"), 150.0};
+      fhicl::Atom<double>      histMaxPulseHeight{Name("histMaxPulseHeight"), Comment("end range of pulseHeight histogram"), 100.0};
       fhicl::Atom<double>      histMaxADC{Name("histMaxADC"), Comment("end range of ADC histogram for dark counts"), 4095};  //bins will go from -0.5 ... 4095.5
       fhicl::Atom<double>      fitRangeStart{Name("fitRangeStart"), Comment("low end of the 1PE fit range as fraction of peak"), 0.8};
       fhicl::Atom<double>      fitRangeEnd{Name("fitRangeEnd"), Comment("high end of the 1PE fit range as fraction of peak"), 1.2};
@@ -67,9 +67,9 @@ namespace mu2e
                                  Comment("use the 2PE-1PE difference as calib constant"), false}; //removes impact of pedestal offsets, but returns unstable results
       fhicl::Atom<double>      fitRangeStart2PE{Name("fitRangeStart2PE"), Comment("low end of the 2PE fit range as fraction of peak"), 0.9};
       fhicl::Atom<double>      fitRangeEnd2PE{Name("fitRangeEnd2PE"), Comment("high end of the 2PE fit range as fraction of peak"), 1.1};
-      fhicl::Atom<double>      minPeakPulseArea{Name("minPeakPulseArea"), Comment("minimum accepted 1PE peak for pulseArea histogram"), 280.0};
-      fhicl::Atom<double>      minPeakPulseHeight{Name("minPeakPulseHeight"), Comment("minimum accepted 1PE peak for pulseHeight histogram"), 10.0};
-      fhicl::Atom<int>         minHistEntries{Name("minHistEntries"), Comment("minimum number of entries required for a fit"), 100};
+      fhicl::Atom<double>      minPeakPulseArea{Name("minPeakPulseArea"), Comment("minimum accepted 1PE peak for pulseArea histogram"), 250.0};
+      fhicl::Atom<double>      minPeakPulseHeight{Name("minPeakPulseHeight"), Comment("minimum accepted 1PE peak for pulseHeight histogram"), 9.0};
+      fhicl::Atom<int>         minHistEntries{Name("minHistEntries"), Comment("minimum number of entries required for a fit"), 1000};
       fhicl::Atom<int>         spectrumNPeaks{Name("spectrumNPeaks"), Comment("maximum number of peaks searched by TSpectrum"), 100};
       fhicl::Atom<double>      spectrumPeakSigma{Name("spectrumPeakSigma"), Comment("TSpectrum search parameter sigma"), 4.0};
       fhicl::Atom<double>      spectrumPeakThreshold{Name("spectrumPeakThreshold"), Comment("TSpectrum search parameter threshold"), 0.01};
@@ -143,8 +143,7 @@ namespace mu2e
     mu2e::ProditionsHandle<mu2e::CRVOrdinal> _channelMap_h;
     std::unordered_set<size_t>               _invalidChannels;
     int                                      _failedPedestal{0};
-    int                                      _failedCalibHeight{0};
-    int                                      _failedCalibArea{0};
+    int                                      _failedCalib{0};
     int                                      _failedDarkCountRate{0};
     int                                      _failedCrossTalkProb{0};
 
@@ -301,6 +300,9 @@ namespace mu2e
         else calibValue[i]=OnePEpeak;
       }
 
+      //if either the pulse height or pulse area calib constant cannot be determined, set both of them to -1.
+      if(calibValue[0]<0 || calibValue[1]<0) {calibValue[0]=-1; calibValue[1]=-1;}
+
       outputCalibFile<<channel<<","<<pedestal<<","<<calibValue[0]<<","<<calibValue[1]<<std::endl;  //write to DB text file
 
       //for the dark count rate and cross talk probability, the pulse height calib hists (cleaner than the pulse area calib hists) and the max ADC hists are used
@@ -442,8 +444,7 @@ namespace mu2e
       if(!_invalidChannels.count(channel)) //ignore channels that don't exist
       {
         if(pedestal<0) ++_failedPedestal;
-        if(calibValue[0]<0) ++_failedCalibHeight;
-        if(calibValue[1]<0) ++_failedCalibArea;
+        if(calibValue[0]<0 || calibValue[1]<0) ++_failedCalib;  //if one failed, both of them get set to failed. keep both checks if it ever changes.
         if(darkCountRate<0) ++_failedDarkCountRate;
         if(crossTalkProb<0) ++_failedCrossTalkProb;
       }
@@ -453,8 +454,7 @@ namespace mu2e
     outputInfoFile.close();
 
     if(_failedPedestal) mf::LogError("CrvCalibration") << "Found " << _failedPedestal << " channels for which no pedestal could be found." << std::endl;
-    if(_failedCalibHeight) mf::LogError("CrvCalibration") << "Found " << _failedCalibHeight << " channels for which no height calibration constant could be found." << std::endl;
-    if(_failedCalibArea) mf::LogError("CrvCalibration") << "Found " << _failedCalibArea << " channels for which no area calibration constant could be found." << std::endl;
+    if(_failedCalib) mf::LogError("CrvCalibration") << "Found " << _failedCalib << " channels for which no calibration constant could be found." << std::endl;
     if(_failedDarkCountRate) mf::LogError("CrvCalibration") << "Found " << _failedDarkCountRate << " channels for which no dark count rate could be found." << std::endl;
     if(_failedCrossTalkProb) mf::LogError("CrvCalibration") << "Found " << _failedCrossTalkProb << " channels for which no cross talk could be found." << std::endl;
   }
@@ -565,20 +565,13 @@ namespace mu2e
     int nPeaks = spectrum.Search(hist,_spectrumPeakSigma,"nodraw",_spectrumPeakThreshold);
     if(nPeaks<=0) return false;
 
-    //peaks are returned sorted by Y
-    //from our long-time experience:
-    //-1PE peak is either the highest peak or second highest peak
-    //-if the 1PE peak is the second highest, then the highest peak comes from the baseline
-    //-the peak from the baseline is always below the minPeak threshold, while the 1PE peak is not
-    //-the minPeak threshold may have to be adjusted for non-standard bias voltages
-    double *peaksX = spectrum.GetPositionX();
-    double x=peaksX[0];
-    if(x<minPeak)
-    {
-      if(nPeaks==1) return false;
-      x=peaksX[1];
-      if(x<minPeak) return false;
-    }
+    //peaks are returned sorted by their heights
+    //from our experience, the 1PE peak is the highest peak because most baseline fluctuations are removed by the reco pulse finder
+    //if the highest peak is below the threshold, then
+    //-either it is assumed that there is no 1PE peak, and the only peak that is left is from baseline fluctuations or
+    //-the 1PE peak is heavily impacted by the min ADC cuts in the reco pulse finder and shouldn't be used
+    double x = spectrum.GetPositionX()[0];
+    if(x<minPeak) return false;
 
     if(hist->FindBin(x*_fitRangeStart)==hist->FindBin(x*_fitRangeEnd)) return false; //fit range start/end are in the same bin
     function.SetRange(x*_fitRangeStart,x*_fitRangeEnd);

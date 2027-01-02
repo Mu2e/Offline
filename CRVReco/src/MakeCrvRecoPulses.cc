@@ -11,6 +11,7 @@ namespace
 
   constexpr double kE = 2.718281828459045;
   constexpr int    kLMIterations = 40;        // Levenberg-Marquardt iterations
+  constexpr double kStepTolerance = 1e-9;     // Levenberg-Marquardt iterations end, if all parameter steps (internal parameters) are smaller than this
   constexpr int    kPolishIterations = 8;     // Gauss-Newton iterations with step halving after LM
   constexpr double kLimitTolerance = 0.01;    // a parameter within this fraction of its range from a limit fails the fit
   constexpr double kEdmTolerance = 1e-3;      // converged if the expected chi2 decrease is below this x max(chi2,1)
@@ -219,6 +220,7 @@ MakeCrvRecoPulses::FitResult MakeCrvRecoPulses::FitGumbel(const std::vector<doub
       chi2=chi2n;
     }
     lambda=std::clamp(better?lambda*0.3:lambda*10.0,1e-9,1e9);
+    if(std::max({std::abs(du[0]),std::abs(du[1]),std::abs(du[2])})<kStepTolerance) break;  //the fit has converged
   }
 
   for(int iter=0; iter<kPolishIterations; ++iter)
@@ -227,6 +229,7 @@ MakeCrvRecoPulses::FitResult MakeCrvRecoPulses::FitGumbel(const std::vector<doub
     Mat3 M=JTJ;
     for(int k=0; k<3; ++k) M[k][k]+=1e-12;
     if(!Solve3(M,JTr,du)) break;
+    bool improved=false;
     for(double scale : {1.0,0.5,0.25,0.125})
     {
       Vec3 un={u[0]+scale*du[0],u[1]+scale*du[1],u[2]+scale*du[2]};
@@ -237,9 +240,11 @@ MakeCrvRecoPulses::FitResult MakeCrvRecoPulses::FitGumbel(const std::vector<doub
         r.swap(rn);
         J.swap(Jn);
         chi2=chi2n;
+        improved=true;
         break;
       }
     }
+    if(!improved) break;  //all following iterations would repeat the same steps
   }
 
   FitResult result;
